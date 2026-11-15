@@ -1,13 +1,27 @@
 import Link from "next/link";
 import Image from "next/image";
-import { ArrowRight, CirclePlay, Mail, MapPin, ShieldCheck } from "lucide-react";
+import type { ReactNode } from "react";
+import {
+  Building2,
+  Layers,
+  Lock,
+  Mail,
+  MapPin,
+  ShieldCheck,
+  Smartphone,
+  type LucideIcon,
+} from "lucide-react";
 import { siteFlags } from "@/lib/site-flags";
 import { AppDownloadButtons } from "@/components/app-download-buttons";
 import {
+  FACEBOOK_URL,
+  INSTAGRAM_URL,
+  SNAPCHAT_URL,
   SUPPORT_ADDRESS,
   SUPPORT_EMAIL,
-  getSupportEmailHref,
+  X_URL,
   YOUTUBE_CHANNEL_URL,
+  getSupportEmailHref,
 } from "@/lib/support";
 
 type FooterLink = { href: string; label: string };
@@ -44,18 +58,76 @@ const LEGAL_LINKS: FooterLink[] = [
   { href: "/contact", label: "Get support" },
 ];
 
-function LinkColumn({ title, links }: { title: string; links: FooterLink[] }) {
+/** The networks' own marks, drawn here because the icon set no longer ships brand logos. */
+const SOCIALS: { label: string; href: string; icon: ReactNode }[] = [
+  {
+    label: "Instagram",
+    href: INSTAGRAM_URL,
+    icon: (
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <rect x="3" y="3" width="18" height="18" rx="5" />
+        <circle cx="12" cy="12" r="4" />
+        <circle cx="17.3" cy="6.7" r="0.6" fill="currentColor" />
+      </svg>
+    ),
+  },
+  {
+    label: "Facebook",
+    href: FACEBOOK_URL,
+    icon: (
+      <svg viewBox="0 0 24 24" fill="currentColor">
+        <path d="M13.5 22v-8h2.7l.4-3.2h-3.1V8.8c0-.9.3-1.6 1.6-1.6h1.7V4.3c-.3 0-1.3-.1-2.5-.1-2.5 0-4.1 1.5-4.1 4.2v2.4H7.5V14h2.7v8h3.3z" />
+      </svg>
+    ),
+  },
+  {
+    label: "X",
+    href: X_URL,
+    icon: (
+      <svg viewBox="0 0 24 24" fill="currentColor">
+        <path d="M18.901 1.153h3.68l-8.04 9.19L24 22.846h-7.406l-5.8-7.584-6.638 7.584H.474l8.6-9.83L0 1.154h7.594l5.243 6.932ZM17.61 20.644h2.039L6.486 3.24H4.298Z" />
+      </svg>
+    ),
+  },
+  {
+    label: "Snapchat",
+    href: SNAPCHAT_URL,
+    icon: (
+      <svg viewBox="0 0 24 24" fill="currentColor">
+        <path d="M12 2.5c-3 0-5 2.2-5 5.2v2.1l-1.9.7c-.5.2-.5.8 0 1l1.6.7c-.5 1.6-1.7 2.8-3.3 3.4-.5.2-.5.8 0 1 .9.4 1.8.5 2.5.6.2.5.3 1 .9 1 .7 0 1.3-.3 2.1-.1.9.2 1.6 1.4 3.1 1.4s2.2-1.2 3.1-1.4c.8-.2 1.4.1 2.1.1.6 0 .7-.5.9-1 .7-.1 1.6-.2 2.5-.6.5-.2.5-.8 0-1-1.6-.6-2.8-1.8-3.3-3.4l1.6-.7c.5-.2.5-.8 0-1L17 9.8V7.7c0-3-2-5.2-5-5.2z" />
+      </svg>
+    ),
+  },
+  {
+    label: "YouTube",
+    href: YOUTUBE_CHANNEL_URL,
+    icon: (
+      <svg viewBox="0 0 24 24" fill="currentColor">
+        <path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.6 12 3.6 12 3.6s-7.5 0-9.4.5A3 3 0 0 0 .5 6.2C0 8.1 0 12 0 12s0 3.9.5 5.8a3 3 0 0 0 2.1 2.1c1.9.5 9.4.5 9.4.5s7.5 0 9.4-.5a3 3 0 0 0 2.1-2.1c.5-1.9.5-5.8.5-5.8s0-3.9-.5-5.8zM9.6 15.6V8.4l6.2 3.6-6.2 3.6z" />
+      </svg>
+    ),
+  },
+];
+
+function ColumnTitle({ icon: Icon, children }: { icon: LucideIcon; children: ReactNode }) {
+  return (
+    <p className="flex items-center gap-3 text-lg font-semibold !text-white">
+      <Icon className="h-6 w-6 shrink-0 text-white/85" strokeWidth={1.6} aria-hidden />
+      {children}
+    </p>
+  );
+}
+
+function LinkColumn({ title, icon, links }: { title: string; icon: LucideIcon; links: FooterLink[] }) {
   return (
     <div>
-      <p className="text-xs font-semibold uppercase tracking-wider text-white/45">
-        {title}
-      </p>
-      <ul className="mt-3 space-y-1.5">
+      <ColumnTitle icon={icon}>{title}</ColumnTitle>
+      <ul className="mt-4 space-y-2.5">
         {links.map((link) => (
           <li key={`${link.href}-${link.label}`}>
             <Link
               href={link.href}
-              className="footer-link text-[13px] !text-white/70 hover:!text-white"
+              className="footer-link text-[15px] !text-white/75 hover:!text-white"
             >
               {link.label}
             </Link>
@@ -85,92 +157,100 @@ export function Footer() {
         aria-hidden
         className="pointer-events-none absolute -right-32 -top-40 -z-10 h-[22rem] w-[22rem] rounded-full bg-brand/20 blur-3xl"
       />
+      {/* Two soft lines of light sweeping across the foot of the panel. */}
+      <svg
+        aria-hidden
+        viewBox="0 0 1440 320"
+        preserveAspectRatio="none"
+        className="pointer-events-none absolute inset-x-0 bottom-0 -z-10 h-64 w-full"
+      >
+        <defs>
+          <linearGradient id="footer-sweep" x1="0" x2="1" y1="0" y2="0">
+            <stop offset="0" stopColor="#38a8ff" stopOpacity="0" />
+            <stop offset="0.5" stopColor="#38a8ff" stopOpacity="0.55" />
+            <stop offset="1" stopColor="#38a8ff" stopOpacity="0" />
+          </linearGradient>
+        </defs>
+        <path d="M0 150 C 320 260, 620 300, 900 250 S 1300 120, 1440 150" fill="none" stroke="url(#footer-sweep)" strokeWidth="1.5" />
+        <path d="M0 210 C 380 300, 700 310, 1000 270 S 1320 200, 1440 230" fill="none" stroke="url(#footer-sweep)" strokeWidth="1" opacity="0.6" />
+      </svg>
 
       <div className="mx-auto max-w-6xl px-6">
-        {/* Conversion strip: one line, two actions. */}
-        <div className="flex flex-col gap-3 border-b border-white/10 py-6 sm:flex-row sm:items-center sm:justify-between">
-          <p className="text-sm !text-white/70">
-            <span className="font-semibold !text-white">Got a car sitting idle?</span>{" "}
-            List it on Hayame and earn on the days you don&apos;t need it.
+        {/* Brand, promise and social accounts */}
+        <div className="flex flex-col gap-6 border-b border-white/25 py-9 lg:flex-row lg:items-center lg:gap-10">
+          <Link href="/" aria-label="Hayame" className="inline-block shrink-0">
+            <Image
+              src="/logo-white.png"
+              alt="Hayame"
+              width={1808}
+              height={944}
+              className="h-14 w-auto object-contain"
+            />
+          </Link>
+          <p className="max-w-sm text-[15px] leading-relaxed !text-white/85 lg:border-l lg:border-white/30 lg:pl-10">
+            Ghana&apos;s trusted car sharing network. Rent from verified local
+            hosts, or earn from the car in your driveway.
           </p>
-          <div className="flex shrink-0 flex-wrap gap-2.5">
-            <Link
-              href="/become-host"
-              className="group inline-flex h-9 items-center gap-1.5 rounded-lg bg-white px-4 text-[13px] font-semibold !text-[#06223a] transition-transform hover:scale-[1.02]"
-            >
-              Start hosting
-              <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
-            </Link>
-            <Link
-              href="/explore"
-              className="inline-flex h-9 items-center rounded-lg border border-white/25 px-4 text-[13px] font-semibold !text-white transition-colors hover:bg-white/10"
-            >
-              Browse cars
-            </Link>
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center lg:ml-auto lg:border-l lg:border-white/30 lg:pl-10">
+            <p className="text-base font-semibold !text-white">Stay connected</p>
+            <ul className="flex flex-wrap gap-3">
+              {SOCIALS.map((social) => (
+                <li key={social.label}>
+                  <a
+                    href={social.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={`Hayame on ${social.label}`}
+                    title={social.label}
+                    className="flex h-11 w-11 items-center justify-center rounded-xl border border-white/25 bg-white/[0.06] !text-white transition-all hover:-translate-y-0.5 hover:border-white/50 hover:bg-white/[0.14] [&>svg]:h-5 [&>svg]:w-5"
+                  >
+                    {social.icon}
+                  </a>
+                </li>
+              ))}
+            </ul>
           </div>
         </div>
 
         {/* Link grid */}
-        <div className="grid gap-7 py-8 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr_1fr] lg:gap-6">
+        <div className="grid gap-9 py-10 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1fr_1.15fr] lg:gap-8">
+          <LinkColumn title="Explore" icon={Layers} links={EXPLORE_LINKS} />
+          <LinkColumn title="Company" icon={Building2} links={COMPANY_LINKS} />
+          <LinkColumn title="Legal" icon={ShieldCheck} links={LEGAL_LINKS} />
           <div>
-            <Link href="/" aria-label="Hayame" className="inline-block">
-              <Image
-                src="/logo-white.png"
-                alt="Hayame"
-                width={1808}
-                height={944}
-                className="h-7 w-auto object-contain"
-              />
-            </Link>
-            <p className="mt-3 max-w-xs text-[13px] leading-relaxed !text-white/60">
-              Ghana&apos;s trusted car sharing network. Rent from verified local
-              hosts, or earn from the car in your driveway.
+            <ColumnTitle icon={Smartphone}>Get the app</ColumnTitle>
+            <p className="mt-2 pl-9 text-sm !text-white/75">
+              Book, rent and manage your cars on the go.
             </p>
-
-            <div className="mt-4 space-y-1.5 text-[13px]">
-              <a
-                href={getSupportEmailHref()}
-                className="footer-link flex items-center gap-2 !text-white/70 hover:!text-white"
-              >
-                <Mail className="h-4 w-4 shrink-0 text-white/40" />
-                {SUPPORT_EMAIL}
-              </a>
-              <p className="flex items-start gap-2 !text-white/60">
-                <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-white/40" />
-                {SUPPORT_ADDRESS}
-              </p>
-              <a
-                href={YOUTUBE_CHANNEL_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="footer-link flex items-center gap-2 !text-white/70 hover:!text-white"
-              >
-                <CirclePlay className="h-4 w-4 shrink-0 text-white/40" />
-                Watch Hayame on YouTube
-              </a>
-            </div>
-
-            <div className="mt-5 border-t border-white/10 pt-4">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.16em] !text-white/45">
-                Take Hayame with you
-              </p>
-              <AppDownloadButtons compact className="mt-2.5" />
-            </div>
+            <AppDownloadButtons compact className="mt-5" />
           </div>
+        </div>
 
-          <LinkColumn title="Explore" links={EXPLORE_LINKS} />
-          <LinkColumn title="Company" links={COMPANY_LINKS} />
-          <LinkColumn title="Legal" links={LEGAL_LINKS} />
+        {/* Contact */}
+        <div className="flex flex-col gap-2 border-t border-white/15 py-5 text-sm sm:flex-row sm:items-center sm:gap-8">
+          <p className="flex items-center gap-2">
+            <Mail className="h-4 w-4 shrink-0 text-white/50" aria-hidden />
+            <a
+              href={getSupportEmailHref()}
+              className="footer-link !text-white/75 hover:!text-white"
+            >
+              {SUPPORT_EMAIL}
+            </a>
+          </p>
+          <p className="flex items-center gap-2 !text-white/65">
+            <MapPin className="h-4 w-4 shrink-0 text-white/50" aria-hidden />
+            {SUPPORT_ADDRESS}
+          </p>
         </div>
       </div>
 
       {/* Bottom bar */}
-      <div className="border-t border-white/10">
-        <div className="mx-auto flex max-w-6xl flex-col gap-2 px-6 py-3.5 text-xs !text-white/50 sm:flex-row sm:items-center sm:justify-between">
+      <div className="border-t border-white/25">
+        <div className="mx-auto flex max-w-6xl flex-col gap-2 px-6 py-5 text-sm !text-white/75 sm:flex-row sm:items-center sm:justify-between">
           <span>© {year} Hayame. All rights reserved.</span>
           <span className="flex items-center gap-2">
-            <ShieldCheck className="h-3.5 w-3.5 text-white/40" />
-            Payments secured by Paystack · Built for Ghanaian roads
+            <Lock className="h-4 w-4 text-white/60" aria-hidden />
+            Payments secured by Paystack · Built for Ghanaian roads.
           </span>
         </div>
       </div>
