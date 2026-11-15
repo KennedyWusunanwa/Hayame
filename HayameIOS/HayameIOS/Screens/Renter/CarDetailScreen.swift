@@ -79,7 +79,12 @@ struct CarDetailScreen: View {
     }
 
     private var subtotal: Int { car.dailyPrice * daysCount }
-    private var platformFee: Int { appState.platformFee(forSubtotal: subtotal) }
+    private var platformFee: Int {
+        appState.platformFee(
+            forSubtotal: subtotal,
+            extras: insuranceFee + deliveryFee + outsideAccraSurcharge + max(car.depositAmount, 0)
+        )
+    }
     private var insuranceFee: Int { max(car.insuranceFee, 0) }
     private var deliveryFee: Int { car.deliveryAvailable ? max(car.deliveryFee, 0) : 0 }
 

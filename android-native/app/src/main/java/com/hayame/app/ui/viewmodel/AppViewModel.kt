@@ -15,6 +15,8 @@ import com.hayame.app.core.network.LegalDocumentDto
 import com.hayame.app.core.network.MessageDto
 import com.hayame.app.core.network.MobileMeDto
 import com.hayame.app.core.network.NotificationPreferencesDto
+import com.hayame.app.core.network.PayoutProviders
+import com.hayame.app.core.network.PayoutSummary
 import com.hayame.app.core.network.PaystackFinalizeRequest
 import com.hayame.app.core.network.PaystackInitDto
 import com.hayame.app.core.network.PendingCheckoutDto
@@ -146,6 +148,35 @@ data class TermsUiState(
     val mustAccept: Boolean = false,
 )
 
+/**
+ * A host's payout figures and saved payout account, as last loaded from the server.
+ * [summary] stays null until a load succeeds, and the Earnings screen then keeps the figures
+ * it works out on the device. [settled] is true once the first load has answered or failed.
+ */
+data class HostPayoutsUiState(
+    val summary: PayoutSummary? = null,
+    val isLoading: Boolean = false,
+    val settled: Boolean = false,
+) {
+    /** True only when the server has payouts switched on and answered. */
+    val available: Boolean
+        get() = summary?.available == true
+}
+
+/** The banks and mobile money networks offered on the "Payout details" form. */
+data class PayoutProvidersUiState(
+    val providers: PayoutProviders? = null,
+    val isLoading: Boolean = false,
+    val error: String? = null,
+)
+
+/** Progress of saving the payout account. [savedMessage] is the server's confirmation. */
+data class PayoutMethodSaveState(
+    val inProgress: Boolean = false,
+    val error: String? = null,
+    val savedMessage: String? = null,
+)
+
 data class TermsAcceptState(
     val inProgress: Boolean = false,
     val error: String? = null,
@@ -256,6 +287,12 @@ class AppViewModel(
     private val _platformFeePercent = MutableStateFlow(10.0)
     val platformFeePercent: StateFlow<Double> = _platformFeePercent.asStateFlow()
 
+    // The payment processor's percentage of the whole payment. The service fee
+    // is topped up to cover it (see serviceFeeFor). 0 until a server that sends
+    // it has been reached.
+    private val _paymentFeePercent = MutableStateFlow(0.0)
+    val paymentFeePercent: StateFlow<Double> = _paymentFeePercent.asStateFlow()
+
     private val _carPhotosState = MutableStateFlow<UiState<List<CarPhotoItemDto>>>(UiState.Idle)
     val carPhotosState: StateFlow<UiState<List<CarPhotoItemDto>>> = _carPhotosState.asStateFlow()
 
@@ -350,6 +387,18 @@ class AppViewModel(
 
     private val _termsAccept = MutableStateFlow(TermsAcceptState())
     val termsAccept: StateFlow<TermsAcceptState> = _termsAccept.asStateFlow()
+
+    /** Host payouts: totals, transfers and where the host is paid (see HostPayoutScreens.kt). */
+    private val _hostPayouts = MutableStateFlow(HostPayoutsUiState())
+    val hostPayouts: StateFlow<HostPayoutsUiState> = _hostPayouts.asStateFlow()
+
+    private val _payoutProviders = MutableStateFlow(PayoutProvidersUiState())
+    val payoutProviders: StateFlow<PayoutProvidersUiState> = _payoutProviders.asStateFlow()
+
+    private val _payoutMethodSave = MutableStateFlow(PayoutMethodSaveState())
+    val payoutMethodSave: StateFlow<PayoutMethodSaveState> = _payoutMethodSave.asStateFlow()
+
+    private var hostPayoutsVersion = 0L
 
     /** Policy documents by slug (see LegalDocumentScreens.kt). */
     private val _legalDocuments = MutableStateFlow<Map<String, LegalDocumentUiState>>(emptyMap())
@@ -612,6 +661,7 @@ class AppViewModel(
             _savedCheckout.value = null
             _savedCheckoutLoading.value = false
             clearRenterVerification()
+            clearHostPayouts()
             clearTerms()
             _accountDeletion.value = AccountDeletionUiState()
             _notificationPreferences.value = defaultNotificationPreferences
@@ -1452,6 +1502,117 @@ class AppViewModel(
         _renterVerificationScreenRequested.value = false
     }
 
+    // MARK: Host payouts ------------------------------------------------------------------------
+
+    /**
+     * Loads the host's payout totals, transfers and saved payout account. A failed request
+     * (offline, not a host, or a server without payouts yet) leaves what was loaded before,
+     * which is nothing until the first answer, so the Earnings screen keeps working.
+     */
+    fun loadHostPayouts() {
+        if (!_isAuthenticated.value) return
+        val version = ++hostPayoutsVersion
+        _hostPayouts.value = _hostPayouts.value.copy(isLoading = true)
+        viewModelScope.launch {
+            val result = runCatching { hostRepository.payoutSummary() }
+            // A newer load, a save or a sign-out happened meanwhile: this answer is stale.
+            if (version != hostPayoutsVersion) return@launch
+            val summary = result.getOrNull()
+            _hostPayouts.value = _hostPayouts.value.copy(
+                summary = summary ?: _hostPayouts.value.summary,
+                isLoading = false,
+                settled = true,
+            )
+        }
+    }
+
+    /** Loads the list of banks and mobile money networks; kept once loaded unless [force]. */
+    fun loadPayoutProviders(force: Boolean = false) {
+        val current = _payoutProviders.value
+        if (current.isLoading || !_isAuthenticated.value) return
+        if (!force && current.providers != null) return
+        _payoutProviders.value = current.copy(isLoading = true, error = null)
+        viewModelScope.launch {
+            runCatching { hostRepository.payoutProviders() }
+                .onSuccess { providers ->
+                    if (!_isAuthenticated.value) return@onSuccess
+                    _payoutProviders.value = if (providers.mobileMoney.isEmpty() && providers.banks.isEmpty()) {
+                        PayoutProvidersUiState(error = "Couldn't load the list of banks. Please try again.")
+                    } else {
+                        PayoutProvidersUiState(providers = providers)
+                    }
+                }
+                .onFailure { error ->
+                    if (!_isAuthenticated.value) return@onFailure
+                    _payoutProviders.value = PayoutProvidersUiState(
+                        providers = current.providers,
+                        error = if (error is HttpException) {
+                            error.readableMessage("Couldn't load the list of banks. Please try again.")
+                        } else {
+                            "Couldn't load the list of banks. Check your connection and try again."
+                        },
+                    )
+                }
+        }
+    }
+
+    /**
+     * Sets or replaces where the host is paid. Runs here so it survives rotation. The server's
+     * own words are shown for a refusal (not an approved host, payouts not switched on, a
+     * number it does not accept); on success its confirmation goes to [payoutMethodSave].
+     */
+    fun savePayoutMethod(method: String, providerCode: String, accountNumber: String, accountName: String) {
+        if (_payoutMethodSave.value.inProgress || !_isAuthenticated.value) return
+        _payoutMethodSave.value = PayoutMethodSaveState(inProgress = true)
+        viewModelScope.launch {
+            runCatching {
+                hostRepository.savePayoutMethod(
+                    method = method,
+                    providerCode = providerCode,
+                    accountNumber = accountNumber,
+                    accountName = accountName,
+                )
+            }
+                .onSuccess { saved ->
+                    if (!_isAuthenticated.value) return@onSuccess
+                    val message = saved.message?.takeIf { it.isNotBlank() } ?: "Your payout details are saved."
+                    // Show the new account straight away; the full summary follows.
+                    val shown = _hostPayouts.value
+                    if (saved.method != null && shown.summary != null) {
+                        hostPayoutsVersion += 1
+                        _hostPayouts.value = shown.copy(summary = shown.summary.copy(method = saved.method), isLoading = false)
+                    }
+                    _payoutMethodSave.value = PayoutMethodSaveState(savedMessage = message)
+                    _snackbar.value = message
+                    loadHostPayouts()
+                }
+                .onFailure { error ->
+                    if (!_isAuthenticated.value) return@onFailure
+                    _payoutMethodSave.value = PayoutMethodSaveState(
+                        error = if (error is HttpException) {
+                            error.readableMessage("We couldn't save your payout details. Please try again.")
+                        } else {
+                            "We couldn't save your payout details. Check your connection and try again."
+                        },
+                    )
+                }
+        }
+    }
+
+    /** Leaving the form, or editing it after a refusal: forget the last attempt's outcome. */
+    fun resetPayoutMethodSave() {
+        if (!_payoutMethodSave.value.inProgress) {
+            _payoutMethodSave.value = PayoutMethodSaveState()
+        }
+    }
+
+    private fun clearHostPayouts() {
+        hostPayoutsVersion += 1
+        _hostPayouts.value = HostPayoutsUiState()
+        _payoutProviders.value = PayoutProvidersUiState()
+        _payoutMethodSave.value = PayoutMethodSaveState()
+    }
+
     // MARK: Terms of Service --------------------------------------------------------------------
 
     /**
@@ -2034,9 +2195,21 @@ class AppViewModel(
     }
 
     private fun applyPlatformFee(meta: CarsMetaDto?) {
+        // A current server sends Hayame's share and the processor's percentage
+        // separately; an older one sends a single percentage of the rental.
+        val share = meta?.service_fee_percent
+        val payment = meta?.payment_fee_percent
+        if (share != null && payment != null && share.isFinite() && payment.isFinite() &&
+            share >= 0.0 && share <= 100.0 && payment >= 0.0 && payment < 20.0
+        ) {
+            _platformFeePercent.value = share
+            _paymentFeePercent.value = payment
+            return
+        }
         val value = meta?.platform_fee_percent ?: return
         if (value.isFinite() && value >= 0.0 && value <= 100.0) {
             _platformFeePercent.value = value
+            _paymentFeePercent.value = 0.0
         }
     }
 

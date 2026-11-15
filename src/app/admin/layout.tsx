@@ -101,6 +101,7 @@ export default async function AdminLayout({ children }: { children: ReactNode })
           show: anyOf("vehicles.review", "bookings.refund", "disputes.resolve", "reviews.moderate", "announcements.send", "platform.fee"),
         },
         { label: "Payments", href: "/admin/payments", icon: "payments", show: allow("payments.view") },
+        { label: "Accounts & payouts", href: "/admin/accounting", icon: "accounting", show: allow("accounting.view") },
         { label: "Analytics", href: "/admin/analytics", icon: "analytics", show: allow("analytics.view") },
       ],
     },

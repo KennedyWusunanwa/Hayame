@@ -307,4 +307,24 @@ interface HayameApi {
         @Header("Authorization") auth: String,
         @Body body: AccountDeletionRequest,
     ): AccountDeletionEnvelope
+
+    /** Banks and mobile money networks a host can be paid through. Recommended ones come first. */
+    @GET("api/payouts/providers")
+    suspend fun payoutProviders(
+        @Header("Authorization") auth: String,
+    ): JsonObject
+
+    /** The host's payout totals, trips, transfers and saved payout account. Read in PayoutModels.kt. */
+    @Headers("Cache-Control: no-cache")
+    @GET("api/payouts/summary")
+    suspend fun payoutSummary(
+        @Header("Authorization") auth: String,
+    ): JsonObject
+
+    /** Sets or replaces where the host is paid. 403: not an approved host. 503: payouts not switched on. */
+    @PUT("api/payouts/method")
+    suspend fun savePayoutMethod(
+        @Header("Authorization") auth: String,
+        @Body body: PayoutMethodRequest,
+    ): JsonObject
 }

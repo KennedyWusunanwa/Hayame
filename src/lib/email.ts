@@ -1860,6 +1860,75 @@ export function buildAdminRenterVerificationEmail(params: {
 // Account deletion requests
 // ---------------------------------------------------------------------------
 
+export function buildPayoutMethodChangedEmail(params: {
+  hostName?: string | null;
+  providerName: string;
+  accountLast4: string;
+  changed: boolean;
+}) {
+  const plainName = params.hostName?.trim().split(/\s+/)[0] || "there";
+  const where = `${params.providerName}, ending ${params.accountLast4}`;
+  const lead = params.changed
+    ? `The account your ${appName} earnings are paid to has been changed to ${where}.`
+    : `Your ${appName} earnings will now be paid to ${where}.`;
+  const subject = params.changed
+    ? `${appName}: Your payout account was changed`
+    : `${appName}: Your payout account is set`;
+  const html = `
+    <div style="font-family: ${FONT_STACK}; line-height: 1.6; color: ${INK};">
+      <p style="margin: 0 0 8px; font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: ${BRAND};">Payouts</p>
+      <h2 style="margin: 0 0 16px; font-size: 22px; font-weight: 600;">${params.changed ? "Payout account changed" : "Payout account set"}</h2>
+      <p style="margin: 0 0 12px;">Hi ${escapeHtml(plainName)},</p>
+      <p style="margin: 0 0 12px;">${escapeHtml(lead)}</p>
+      <p style="margin: 0; font-size: 13px; color: ${MUTED};">If you did not do this, reply to this email straight away and change your password. We will stop payouts to this account while we look into it.</p>
+    </div>
+  `;
+  const text = `${params.changed ? "Payout account changed" : "Payout account set"}
+
+Hi ${plainName},
+
+${lead}
+
+If you did not do this, reply to this email straight away and change your password. We will stop payouts to this account while we look into it.`;
+  return { subject, ...withOfficialFooter(html, text) };
+}
+
+export function buildPayoutSentEmail(params: {
+  hostName?: string | null;
+  amount: number;
+  providerName: string;
+  accountLast4: string;
+  reference: string;
+  tripCount: number;
+}) {
+  const plainName = params.hostName?.trim().split(/\s+/)[0] || "there";
+  const amount = formatCurrency(params.amount);
+  const trips = params.tripCount === 1 ? "1 trip" : `${params.tripCount} trips`;
+  const subject = `${appName}: ${amount} is on its way to you`;
+  const html = `
+    <div style="font-family: ${FONT_STACK}; line-height: 1.6; color: ${INK};">
+      <p style="margin: 0 0 8px; font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: ${BRAND};">Payouts</p>
+      <h2 style="margin: 0 0 16px; font-size: 22px; font-weight: 600;">You have been paid ${escapeHtml(amount)}</h2>
+      <p style="margin: 0 0 12px;">Hi ${escapeHtml(plainName)},</p>
+      <p style="margin: 0 0 12px;">We have sent ${escapeHtml(amount)} for ${escapeHtml(trips)} to ${escapeHtml(params.providerName)}, account ending ${escapeHtml(params.accountLast4)}.</p>
+      <table role="presentation" cellpadding="0" cellspacing="0" style="margin: 0 0 12px;">
+        ${metaRow("Reference", params.reference)}
+      </table>
+      <p style="margin: 0; font-size: 13px; color: ${MUTED};">Mobile money usually arrives within minutes. Bank payments can take up to one working day. If it has not arrived after that, reply to this email with the reference above.</p>
+    </div>
+  `;
+  const text = `You have been paid ${amount}
+
+Hi ${plainName},
+
+We have sent ${amount} for ${trips} to ${params.providerName}, account ending ${params.accountLast4}.
+
+Reference: ${params.reference}
+
+Mobile money usually arrives within minutes. Bank payments can take up to one working day. If it has not arrived after that, reply to this email with the reference above.`;
+  return { subject, ...withOfficialFooter(html, text) };
+}
+
 export function buildAccountDeletionRequestedEmail(params: {
   userName?: string | null;
   hasOpenTrips: boolean;

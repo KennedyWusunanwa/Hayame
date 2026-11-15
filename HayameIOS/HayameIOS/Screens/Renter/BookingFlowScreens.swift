@@ -199,10 +199,14 @@ struct BookingSheet: View {
         max(car.insuranceFee, 0)
     }
 
-    // Service fee at the platform fee the admin set (sent with every car list).
-    // The server is authoritative; this keeps the displayed total honest.
+    // Service fee: Hayame's share plus the payment processor's cut, worked out
+    // the way the server does. The server is authoritative; this keeps the
+    // displayed total honest.
     private var platformFee: Int {
-        appState.platformFee(forSubtotal: subtotal)
+        appState.platformFee(
+            forSubtotal: subtotal,
+            extras: insuranceFee + deliveryFee + outsideAccraSurcharge + depositAmount
+        )
     }
 
     /// The mode that will actually be booked: a pickup-only listing is always

@@ -1,5 +1,6 @@
 "use client";
 
+import { DEFAULT_PAYMENT_FEE_PERCENT, serviceFeeWithPaymentCost } from "@/lib/bookings/service-fee";
 import { useEffect, useMemo, useState } from "react";
 import { addDays, format } from "date-fns";
 import Link from "next/link";
@@ -27,6 +28,8 @@ type Props = {
   carId: string;
   dailyPrice: number;
   platformFeePercent?: number;
+  /** The payment processor's percentage, added on top of the service fee. */
+  paymentFeePercent?: number;
   instantBook?: boolean | null;
   deliveryAvailable?: boolean | null;
   allowOneDayBooking?: boolean | null;
@@ -48,6 +51,7 @@ export function BookingWidget({
   carId,
   dailyPrice,
   platformFeePercent = 10,
+  paymentFeePercent = DEFAULT_PAYMENT_FEE_PERCENT,
   instantBook,
   deliveryAvailable,
   allowOneDayBooking,
@@ -96,7 +100,7 @@ export function BookingWidget({
   }, [carId, nights]);
   const billableNights = Math.max(nights, 1);
   const baseTotal = billableNights * dailyPrice;
-  const platformFeeAmount = baseTotal * (Math.max(platformFeePercent, 0) / 100);
+  const hayameShare = baseTotal * (Math.max(platformFeePercent, 0) / 100);
   const insuranceFeeAmount = Math.max(Number(insuranceFee ?? 0), 0);
   const canDeliver = Boolean(deliveryAvailable);
   const selectedDelivery = canDeliver && tripMode === "delivery";
@@ -116,13 +120,20 @@ export function BookingWidget({
   const outsideAccraSurchargeAmount = tripOutsideListingRegion
     ? outsideAccraFeeValue
     : 0;
-  const total =
+  // Everything except the service fee; the fee then covers the payment
+  // processor's cut of the whole payment, exactly as the server works it out.
+  const otherCharges =
     baseTotal +
-    platformFeeAmount +
     insuranceFeeAmount +
     deliveryFeeAmount +
     outsideAccraSurchargeAmount +
     depositAmountValue;
+  const platformFeeAmount = serviceFeeWithPaymentCost(
+    hayameShare,
+    otherCharges,
+    paymentFeePercent,
+  );
+  const total = otherCharges + platformFeeAmount;
 
   useEffect(() => {
     const loadAvailability = async () => {
@@ -639,7 +650,7 @@ export function BookingWidget({
           value={formatCurrency(baseTotal)}
         />
         <PriceRow
-          label={`Platform fee (${platformFeePercent}%)`}
+          label="Service fee"
           value={formatCurrency(platformFeeAmount)}
         />
         <PriceRow

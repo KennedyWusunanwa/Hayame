@@ -1,3 +1,4 @@
+import { effectiveFeePercentForOlderApps, paymentFeePercent } from "@/lib/bookings/service-fee";
 import { NextResponse } from "next/server";
 import { failJson } from "@/lib/api-errors";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -320,7 +321,14 @@ export async function GET(req: Request) {
       {
         data: normalizedRows,
         meta: {
-          platform_fee_percent: platformFeePercent,
+          // Older app versions multiply the rental by this one number, so it
+          // carries Paystack's cut too. Newer ones use the two exact figures.
+          platform_fee_percent: effectiveFeePercentForOlderApps(
+            platformFeePercent,
+            paymentFeePercent(),
+          ),
+          service_fee_percent: platformFeePercent,
+          payment_fee_percent: paymentFeePercent(),
           capabilities: {
             instantBook: hasInstantBookListings,
             deliveryAvailable: true,

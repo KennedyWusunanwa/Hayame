@@ -31,26 +31,23 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -59,32 +56,63 @@ import com.hayame.app.R
 import com.hayame.app.ui.theme.LocalDarkMode
 import com.hayame.app.ui.theme.LocalHayameColors
 import kotlin.math.PI
-import kotlin.math.abs
 import kotlin.math.cos
-import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sin
 
-// Splash: a drifting brand field with soft bokeh, a glow and two quiet rings,
-// while a pen of light writes the HAYAME wordmark, the letters flash solid and
-// the car slides in over the top. Same choreography as iOS, compressed to fit
-// the short Android splash. The first frame matches the window background, so
-// the system splash hands over without a flash.
+// Splash: a drifting brand field with soft bokeh, a glow and two quiet rings.
+// Streaks of light cross the screen, the letters of the HAYAME wordmark fly in
+// from the left one group after another (the last one leading), the car glides
+// in after them and eases to a stop with no overshoot, and a glint sweeps over
+// the finished logo. Every piece is cut from the one logo bitmap by clipping. The
+// first frame matches the window background, so the system splash hands over
+// without a flash.
 
 /** Seconds from the first frame. */
 private object SplashTimeline {
-    const val TRACE_START = 0.04f
-    const val TRACE_DURATION = 0.42f
-    const val FILL_START = 0.40f
-    const val FILL_DURATION = 0.14f
-    const val CAR_START = 0.36f
-    const val CAR_DURATION = 0.34f
+    /** Light streaks: each takes [STREAK_DURATION], staggered by up to [STREAK_STAGGER]. */
+    const val STREAKS_START = 0.05f
+    const val STREAK_DURATION = 0.55f
+    const val STREAK_STAGGER = 0.36f
+
+    /** Word pieces: piece i (0 = H .. 3 = E) starts at WORD_START + (3 - i) * WORD_STAGGER. */
+    const val WORD_START = 0.25f
+    const val WORD_STAGGER = 0.075f
+    const val WORD_DURATION = 0.7f
+    /** How far a word piece travels, in logo widths. */
+    const val WORD_TRAVEL = 1.1f
+
+    const val CAR_START = 0.45f
+    const val CAR_DURATION = 1.35f
+    const val CAR_TRAVEL = 1.5f
+
+    const val GLINT_START = 1.75f
+    const val GLINT_DURATION = 0.7f
+
     const val DOTS_START = 0.9f
 
     /** Everything after this is ambient: breathing, bokeh, rings. */
-    const val SETTLE = 0.72f
+    const val SETTLE = 2.5f
 }
+
+/** Copies drawn behind a moving piece to make its motion trail. */
+private const val TrailCopies = 12
+
+/** One streak of light: height from the screen centre in logo heights, delay 0..1 of the stagger, length in screen widths. */
+private class SplashStreak(val offset: Float, val delay: Float, val length: Float, val thickness: Float, val sky: Boolean)
+
+private val SplashStreaks = listOf(
+    SplashStreak(offset = -0.86f, delay = 0.50f, length = 0.34f, thickness = 1.5f, sky = true),
+    SplashStreak(offset = -0.58f, delay = 0.00f, length = 0.46f, thickness = 2.0f, sky = false),
+    SplashStreak(offset = -0.24f, delay = 0.83f, length = 0.30f, thickness = 1.5f, sky = false),
+    SplashStreak(offset = 0.06f, delay = 0.33f, length = 0.52f, thickness = 2.5f, sky = true),
+    SplashStreak(offset = 0.36f, delay = 1.00f, length = 0.36f, thickness = 1.5f, sky = false),
+    SplashStreak(offset = 0.62f, delay = 0.17f, length = 0.42f, thickness = 2.0f, sky = true),
+    SplashStreak(offset = 0.90f, delay = 0.67f, length = 0.28f, thickness = 1.5f, sky = false),
+)
+
+private val SplashSky = Color(0xFFBFE6FF)
 
 private val SplashLightField = listOf(Color(0xFF29A3F5), Color(0xFF148AE6), Color(0xFF0D70CC))
 private val SplashDarkField = listOf(Color(0xFF0D2A49), Color(0xFF081A2E), Color(0xFF03101D))
@@ -225,10 +253,71 @@ fun SplashScreen() {
                     )
                 }
             }
+
+            // Thin streaks of light crossing left to right, at heights spread around the logo.
+            if (!reduceMotion && time < SplashTimeline.STREAKS_START + SplashTimeline.STREAK_STAGGER + SplashTimeline.STREAK_DURATION) {
+                val logoHeightPx = logoWidth.toPx() * (WordmarkGeometry.DESIGN_HEIGHT / WordmarkGeometry.DESIGN_WIDTH)
+                SplashStreaks.forEach { streak ->
+                    val start = SplashTimeline.STREAKS_START + streak.delay * SplashTimeline.STREAK_STAGGER
+                    val q = (time - start) / SplashTimeline.STREAK_DURATION
+                    if (q <= 0f || q >= 1f) return@forEach
+                    val length = streak.length * w
+                    val head = (w + length) * q
+                    val tail = head - length
+                    val y = center.y + streak.offset * logoHeightPx
+                    val tint = if (streak.sky) SplashSky else Color.White
+                    // Quick in, quick out, so a streak neither pops on nor stops dead.
+                    val fade = (q * 6f).coerceAtMost(1f) * ((1f - q) * 6f).coerceAtMost(1f)
+                    drawLine(
+                        brush = Brush.horizontalGradient(
+                            colors = listOf(tint.copy(alpha = 0f), tint.copy(alpha = 0.85f * fade)),
+                            startX = tail,
+                            endX = head,
+                        ),
+                        start = Offset(tail, y),
+                        end = Offset(head, y),
+                        strokeWidth = streak.thickness.dp.toPx(),
+                        cap = StrokeCap.Round,
+                    )
+                }
+            }
         }
 
-        val settled = time > SplashTimeline.SETTLE
-        val logoBreath = if (settled) 0.995f + 0.025f * breath else 1f
+        // Palm trees stand in from both sides, low in the frame so the logo keeps clear
+        // space. They grow up from the ground as the splash opens, then sway. One flat,
+        // pale layer in both appearances: soft white on light mode's blue, a dim sky
+        // blue on dark mode's navy.
+        val palmTint = if (darkMode) Color(0xFF4DB3FF) else Color.White
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    alpha = if (darkMode) 0.10f else 0.13f
+                    // Offscreen, so overlapping fronds do not double up.
+                    compositingStrategy = CompositingStrategy.Offscreen
+                },
+        ) {
+            val scale = size.width / PalmGridWidth
+            SplashPalmTrees.forEach { palm ->
+                val grown = if (reduceMotion) 1f else easeOutCubic(((time - palm.delay) / 1.1f).coerceIn(0f, 1f))
+                if (grown <= 0f) return@forEach
+                val swayDegrees = if (reduceMotion) 0f else sin(time * 1.1f + palm.phase) * 1.3f * grown
+                // The foot of the tree, on the bottom edge: it grows and sways about this point.
+                val foot = Offset(palm.baseX * scale, size.height)
+                withTransform({
+                    rotate(swayDegrees, pivot = foot)
+                    scale(grown, grown, pivot = foot)
+                    translate(left = 0f, top = size.height - PalmGridHeight * scale)
+                    scale(scale, scale, pivot = Offset.Zero)
+                }) {
+                    drawPath(palmPath(palm), color = palmTint)
+                }
+            }
+        }
+
+        // The settled logo breathes; it eases into that so nothing jumps at the hand-over.
+        val settle = if (reduceMotion) 1f else ((time - SplashTimeline.SETTLE) / 0.8f).coerceIn(0f, 1f)
+        val logoBreath = 1f + (0.025f * breath - 0.005f) * settle
         Box(
             modifier = Modifier
                 .align(Alignment.Center)
@@ -335,281 +424,214 @@ private data class SplashBokeh(
 // MARK: Wordmark reveal ---------------------------------------------------------------------------
 
 /**
- * Writes the wordmark with a glowing pen, flashes it solid, then slides the car
- * silhouette in from the left with light streaks. The stroke follows the
- * letters' centreline, authored in the logo bitmap's own 1808x944 space.
+ * The logo arriving. The one bitmap is cut into five pieces by clipping: the car (everything
+ * above the split) and the word in four pieces, H, AYA, M and E. The word pieces fly in from
+ * the left with the last piece leading, each stretched and trailing copies of itself while it
+ * is fast; the car glides in and eases to a stop; then a glint crosses the finished logo.
  */
 @Composable
 private fun WordmarkReveal(width: Dp, time: Float, darkMode: Boolean, reduceMotion: Boolean) {
     val height = width * (WordmarkGeometry.DESIGN_HEIGHT / WordmarkGeometry.DESIGN_WIDTH)
     val logo = painterResource(id = R.drawable.splash_wordmark)
-    val glowColor = if (darkMode) Color(0xFF73C7FF) else Color.White
+    val white = remember { ColorFilter.tint(Color.White) }
 
     if (reduceMotion) {
         Image(
             painter = logo,
             contentDescription = "Hayame",
-            colorFilter = ColorFilter.tint(Color.White),
+            colorFilter = white,
             contentScale = ContentScale.FillBounds,
             modifier = Modifier.size(width, height),
         )
         return
     }
 
-    val trace = easeInOutCubic(((time - SplashTimeline.TRACE_START) / SplashTimeline.TRACE_DURATION).coerceIn(0f, 1f))
-    val fill = easeOutCubic(((time - SplashTimeline.FILL_START) / SplashTimeline.FILL_DURATION).coerceIn(0f, 1f))
-    val car = ((time - SplashTimeline.CAR_START) / SplashTimeline.CAR_DURATION).coerceIn(0f, 1f)
-    val carEase = easeOutBack(car)
-    val flash = max(0f, 1f - abs((time - (SplashTimeline.FILL_START + 0.05f)) / 0.12f))
-
-    val paths = remember { WordmarkGeometry.build() }
-    val trimmed = remember { Path() }
-    val head = remember(trace) { paths.trim(trace, trimmed) }
-    val density = LocalDensity.current
-    val widthPx = with(density) { width.toPx() }
-    val scale = widthPx / WordmarkGeometry.DESIGN_WIDTH
-    val carSplitPx = WordmarkGeometry.CAR_SPLIT_Y * scale
+    val glint = (time - SplashTimeline.GLINT_START) / SplashTimeline.GLINT_DURATION
+    val glinting = glint > 0f && glint < 1f
+    val glintColor = if (darkMode) Color(0xFF4DB3FF) else Color(0xFF7CC8FF)
 
     Box(modifier = Modifier.size(width, height)) {
-        // Glow trail behind the pen.
-        Canvas(
-            modifier = Modifier
-                .matchParentSize()
-                .blur(9.dp)
-                .graphicsLayer { alpha = 1f - fill },
-        ) {
-            withTransform({ scale(scale, scale, pivot = Offset.Zero) }) {
-                drawPath(
-                    trimmed,
-                    color = glowColor.copy(alpha = 0.75f),
-                    style = Stroke(width = WordmarkGeometry.STROKE * 2.2f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        if (!glinting) {
+            // No layer here, so the pieces can be drawn far outside the logo's own box.
+            Canvas(modifier = Modifier.matchParentSize()) {
+                val scale = size.width / WordmarkGeometry.DESIGN_WIDTH
+                val splitY = WordmarkGeometry.CAR_SPLIT_Y * scale
+
+                // Word pieces first, the car over them.
+                for (i in 0 until WordmarkGeometry.WORD_CUTS.size - 1) {
+                    val start = SplashTimeline.WORD_START + (3 - i) * SplashTimeline.WORD_STAGGER
+                    val p = ((time - start) / SplashTimeline.WORD_DURATION).coerceIn(0f, 1f)
+                    drawFlyingPiece(
+                        painter = logo,
+                        tint = white,
+                        piece = Rect(
+                            left = WordmarkGeometry.WORD_CUTS[i] * scale,
+                            top = splitY,
+                            right = WordmarkGeometry.WORD_CUTS[i + 1] * scale,
+                            bottom = size.height,
+                        ),
+                        progress = p,
+                        eased = easeOutExpo(p),
+                        speed = (1f - p).pow(1.6f),
+                        travel = SplashTimeline.WORD_TRAVEL * size.width,
+                    )
+                }
+
+                val carP = ((time - SplashTimeline.CAR_START) / SplashTimeline.CAR_DURATION).coerceIn(0f, 1f)
+                drawFlyingPiece(
+                    painter = logo,
+                    tint = white,
+                    piece = Rect(left = 0f, top = 0f, right = size.width, bottom = splitY),
+                    progress = carP,
+                    // A long glide that never passes its place.
+                    eased = easeOutQuint(carP),
+                    speed = (1f - carP).pow(4),
+                    travel = SplashTimeline.CAR_TRAVEL * size.width,
                 )
             }
-        }
-
-        // The pen stroke itself.
-        Canvas(
-            modifier = Modifier
-                .matchParentSize()
-                .graphicsLayer { alpha = 1f - fill * 0.85f },
-        ) {
-            withTransform({ scale(scale, scale, pivot = Offset.Zero) }) {
-                drawPath(
-                    trimmed,
-                    color = Color.White,
-                    style = Stroke(width = WordmarkGeometry.STROKE, cap = StrokeCap.Round, join = StrokeJoin.Round),
-                )
-            }
-        }
-
-        // Finished letters, then a soft flash as the stroke turns solid.
-        WordmarkPart(logo, keepTop = false, splitPx = carSplitPx, modifier = Modifier.graphicsLayer { alpha = fill })
-        if (flash > 0f) {
-            WordmarkPart(
-                logo,
-                keepTop = false,
-                splitPx = carSplitPx,
-                modifier = Modifier
-                    .blur(8.dp)
-                    .graphicsLayer { alpha = flash * 0.9f },
-            )
-        }
-
-        // Light streaks trailing the car.
-        if (car > 0f && car < 1f) {
+        } else {
+            // Everything is in place by now (the car is within a hair of home and has no trail
+            // left). The whole logo goes into its own offscreen layer
+            // so the glint can be painted only where the logo has ink.
             Canvas(
                 modifier = Modifier
                     .matchParentSize()
-                    .graphicsLayer {
-                        translationX = -widthPx * 0.5f * (1f - carEase)
-                        alpha = sin(car * PI.toFloat()) * 0.9f
-                    },
+                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen },
             ) {
-                for (index in 0 until 3) {
-                    val streakWidth = size.width * (0.34f - index * 0.08f)
-                    val y = carSplitPx * (0.42f + index * 0.18f)
-                    val x = -size.width * 0.22f - index * 10.dp.toPx()
-                    drawRoundRect(
-                        color = Color.White.copy(alpha = 0.55f),
-                        topLeft = Offset(x, y),
-                        size = Size(streakWidth, 2.5.dp.toPx()),
-                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()),
-                    )
-                }
-            }
-        }
+                with(logo) { draw(size = size, colorFilter = white) }
 
-        // Car silhouette slides in over the letters.
-        WordmarkPart(
-            logo,
-            keepTop = true,
-            splitPx = carSplitPx,
-            modifier = Modifier.graphicsLayer {
-                translationX = -widthPx * 0.55f * (1f - carEase)
-                alpha = (car * 2.2f).coerceIn(0f, 1f)
-            },
-        )
-
-        // Pen head.
-        if (trace > 0f && trace < 1f && head != null) {
-            Canvas(modifier = Modifier.matchParentSize()) {
-                val c = Offset(head.x * scale, head.y * scale)
-                val r = WordmarkGeometry.STROKE * scale
-                drawCircle(
-                    brush = Brush.radialGradient(listOf(glowColor.copy(alpha = 0.7f), Color.Transparent), center = c, radius = r * 1.8f),
-                    radius = r * 1.8f,
-                    center = c,
+                val band = size.width * 0.30f
+                val slant = size.height * 0.55f
+                val sweep = easeInOutCubic(glint)
+                // The band leans forward: its top edge is ahead of its bottom edge.
+                val x = -band - slant + (size.width + 2f * band + slant) * sweep
+                val strength = (glint * 5f).coerceAtMost(1f) * ((1f - glint) * 5f).coerceAtMost(1f)
+                drawRect(
+                    brush = Brush.linearGradient(
+                        colors = listOf(Color.Transparent, glintColor.copy(alpha = 0.85f * strength), Color.Transparent),
+                        start = Offset(x, size.height),
+                        end = Offset(x + band, size.height - band * (slant / size.height)),
+                    ),
+                    blendMode = BlendMode.SrcAtop,
                 )
-                drawCircle(color = Color.White, radius = r * 0.75f, center = c)
             }
         }
     }
-}
-
-/** One half of the bitmap: the car above the split, or the letters below it. */
-@Composable
-private fun WordmarkPart(
-    painter: androidx.compose.ui.graphics.painter.Painter,
-    keepTop: Boolean,
-    splitPx: Float,
-    modifier: Modifier = Modifier,
-) {
-    Image(
-        painter = painter,
-        contentDescription = null,
-        colorFilter = ColorFilter.tint(Color.White),
-        contentScale = ContentScale.FillBounds,
-        modifier = Modifier
-            .fillMaxSize()
-            .then(modifier)
-            .drawWithContent {
-                if (keepTop) {
-                    clipRect(bottom = splitPx) { this@drawWithContent.drawContent() }
-                } else {
-                    clipRect(top = splitPx) { this@drawWithContent.drawContent() }
-                }
-            },
-    )
-}
-
-private fun easeInOutCubic(x: Float): Float = if (x < 0.5f) 4f * x * x * x else 1f - (-2f * x + 2f).pow(3) / 2f
-private fun easeOutCubic(x: Float): Float = 1f - (1f - x).pow(3)
-private fun easeOutBack(x: Float): Float {
-    val c1 = 1.25f
-    val c3 = c1 + 1f
-    return 1f + c3 * (x - 1f).pow(3) + c1 * (x - 1f).pow(2)
 }
 
 /**
- * The wordmark's single-stroke centreline (same as iOS `HayameWordmarkShape`),
- * split into pen strokes in writing order so trimming 0..1 draws left to right.
+ * Draws one clipped piece of the logo on its way in from the left. [progress] runs 0..1 and
+ * [eased] is where the piece is along its [travel] (1 = home). [speed] runs from 1 down to 0:
+ * while it is high the piece is stretched from its right edge and leaves fading copies behind it.
  */
+private fun DrawScope.drawFlyingPiece(
+    painter: Painter,
+    tint: ColorFilter,
+    piece: Rect,
+    progress: Float,
+    eased: Float,
+    speed: Float,
+    travel: Float,
+) {
+    if (progress <= 0f) return
+    val x = -(1f - eased) * travel
+    val alpha = min(1f, progress * 6f)
+    val stretch = 1f + 0.9f * speed
+
+    fun copy(dx: Float, copyAlpha: Float) {
+        if (copyAlpha <= 0.004f) return
+        withTransform({
+            translate(left = dx)
+            scale(scaleX = stretch, scaleY = 1f, pivot = Offset(piece.right, piece.center.y))
+            clipRect(left = piece.left, top = piece.top, right = piece.right, bottom = piece.bottom)
+        }) {
+            with(painter) { draw(size = size, alpha = copyAlpha.coerceIn(0f, 1f), colorFilter = tint) }
+        }
+    }
+
+    if (speed > 0.002f) {
+        val trailAlpha = 0.16f * min(1f, speed * 3f)
+        // Farthest copy first, so the nearer, stronger ones sit on top.
+        for (k in TrailCopies downTo 1) {
+            val behind = k * 0.014f * travel * speed * (26f / TrailCopies)
+            copy(dx = x - behind, copyAlpha = trailAlpha * (1f - k.toFloat() / TrailCopies))
+        }
+    }
+    copy(dx = x, copyAlpha = alpha)
+}
+
+private fun easeInOutCubic(x: Float): Float = if (x < 0.5f) 4f * x * x * x else 1f - (-2f * x + 2f).pow(3) / 2f
+private fun easeOutQuint(x: Float): Float = 1f - (1f - x).pow(5)
+/** Normalised so it lands exactly on 1 instead of a hair short. */
+private fun easeOutExpo(x: Float): Float = if (x >= 1f) 1f else (1f - 2f.pow(-10f * x)) / (1f - 2f.pow(-10f))
+
+/** Where the logo bitmap (1808 x 944 design pixels) is cut into its pieces. */
 private object WordmarkGeometry {
     const val DESIGN_WIDTH = 1808f
     const val DESIGN_HEIGHT = 944f
+
+    /** The car is everything above this line; the word is everything from it down. */
     const val CAR_SPLIT_Y = 344f
-    const val STROKE = 47f
 
-    class Strokes(private val parts: List<Path>) {
-        private val lengths: List<Float> = parts.map { part ->
-            PathMeasure().apply { setPath(part, false) }.length
-        }
-        private val total = lengths.sum()
-
-        /** Writes the first [fraction] of the wordmark into [out]; returns the pen position. */
-        fun trim(fraction: Float, out: Path): Offset? {
-            out.reset()
-            if (fraction <= 0f) return null
-            var remaining = fraction * total
-            var head: Offset? = null
-            val measure = PathMeasure()
-            for ((index, part) in parts.withIndex()) {
-                if (remaining <= 0f) break
-                val length = lengths[index]
-                measure.setPath(part, false)
-                if (remaining >= length) {
-                    out.addPath(part)
-                    head = measure.getPosition(length)
-                    remaining -= length
-                } else {
-                    measure.getSegment(0f, remaining, out, true)
-                    head = measure.getPosition(remaining)
-                    remaining = 0f
-                }
-            }
-            return head
-        }
-    }
-
-    fun build(): Strokes {
-        val top = 374f
-        val bottom = 675f
-        val bar = 522f
-        val parts = mutableListOf<Path>()
-        var p = Path()
-
-        fun start(x: Float, y: Float) {
-            if (!p.isEmpty) parts += p
-            p = Path()
-            p.moveTo(x, y)
-        }
-        fun line(x: Float, y: Float) = p.lineTo(x, y)
-        // Angles in degrees on a y-down canvas; a clockwise arc sweeps positive.
-        fun arc(cx: Float, cy: Float, r: Float, from: Float, to: Float, clockwise: Boolean) {
-            val sweep = if (clockwise) {
-                val d = ((to - from) % 360f + 360f) % 360f
-                if (d == 0f) 360f else d
-            } else {
-                val d = ((from - to) % 360f + 360f) % 360f
-                -(if (d == 0f) 360f else d)
-            }
-            p.arcTo(Rect(cx - r, cy - r, cx + r, cy + r), from, sweep, false)
-        }
-
-        // H
-        start(64.5f, top); line(64.5f, bottom)
-        start(64.5f, bar); line(269f, bar)
-        start(269f, top); line(269f, bottom)
-
-        // A, Y and the second A share one continuous stroke.
-        start(341f, bottom); line(341f, 477f)
-        arc(449f, 477f, 108f, 180f, 360f, clockwise = true)
-        line(557f, 565f)
-        arc(663.5f, 565f, 106.5f, 180f, 0f, clockwise = false)
-        line(770f, 475.5f)
-        arc(877.5f, 475.5f, 107.5f, 180f, 360f, clockwise = true)
-        line(985f, bottom)
-
-        // Y descender
-        start(770f, 565f); line(770f, 883f)
-
-        // A crossbars
-        start(341f, bar); line(557f, bar)
-        start(770f, bar); line(985f, bar)
-
-        // M: two flat-topped arches
-        val mR = 72f
-        start(1058f, bottom); line(1058f, 368f + mR)
-        arc(1058f + mR, 368f + mR, mR, 180f, 270f, clockwise = true)
-        line(1231.5f - mR, 368f)
-        arc(1231.5f - mR, 368f + mR, mR, 270f, 360f, clockwise = true)
-        line(1231.5f, 657f)
-        start(1231.5f, 368f + mR)
-        arc(1231.5f + mR, 368f + mR, mR, 180f, 270f, clockwise = true)
-        line(1404.5f - mR, 368f)
-        arc(1404.5f - mR, 368f + mR, mR, 270f, 360f, clockwise = true)
-        line(1404.5f, bottom)
-
-        // E
-        val eR = 80f
-        start(1741f, 366.5f); line(1472.5f + eR, 366.5f)
-        arc(1472.5f + eR, 366.5f + eR, eR, 270f, 180f, clockwise = false)
-        line(1472.5f, 673f - eR)
-        arc(1472.5f + eR, 673f - eR, eR, 180f, 90f, clockwise = false)
-        line(1741f, 673f)
-        start(1472.5f, bar); line(1724f, bar)
-
-        if (!p.isEmpty) parts += p
-        return Strokes(parts)
-    }
+    /** Left and right edges of the word pieces H, AYA, M and E. */
+    val WORD_CUTS = floatArrayOf(0f, 305f, 1021f, 1438f, 1808f)
 }
+
+// ---------------------------------------------------------------------------
+// Palms
+// ---------------------------------------------------------------------------
+
+/** The palms are drawn on this grid (the trunk width suits a frond of about 300) and fitted to the screen's width. */
+private const val PalmGridWidth = 1240f
+private const val PalmGridHeight = 2200f
+
+private class SplashPalmTree(
+    val baseX: Float,
+    val crownX: Float,
+    val crownY: Float,
+    val frond: Float,
+    /** Where it is in its sway, so the trees do not move as one. */
+    val phase: Float,
+    /** Seconds before it starts to grow. */
+    val delay: Float,
+)
+
+private val SplashPalmTrees = listOf(
+    SplashPalmTree(-10f, 60f, 1790f, 230f, 0.9f, 0.30f),
+    SplashPalmTree(150f, 235f, 1440f, 310f, 0.0f, 0.10f),
+    SplashPalmTree(1250f, 1180f, 1730f, 240f, 2.1f, 0.40f),
+    SplashPalmTree(1100f, 1025f, 1330f, 330f, 1.3f, 0.20f),
+)
+
+/** A palm tree on the grid: a gently curved, tapered trunk and eight drooping fronds. */
+private fun palmPath(palm: SplashPalmTree): Path {
+    val path = Path()
+    val baseY = PalmGridHeight + 20f
+    val bowX = (palm.baseX + palm.crownX) / 2f + (palm.crownX - palm.baseX) * 0.6f - 40f
+    val bowY = (baseY + palm.crownY) / 2f
+    val baseHalf = 34f
+    val topHalf = 14f
+    path.moveTo(palm.baseX - baseHalf, baseY)
+    path.quadraticBezierTo(bowX - (baseHalf + topHalf) / 2f, bowY, palm.crownX - topHalf, palm.crownY)
+    path.lineTo(palm.crownX + topHalf, palm.crownY)
+    path.quadraticBezierTo(bowX + (baseHalf + topHalf) / 2f, bowY, palm.baseX + baseHalf, baseY)
+    path.close()
+
+    val fronds = listOf(
+        -1.0f to 0.62f, -0.86f to 0.22f, -0.58f to -0.22f, -0.2f to -0.46f,
+        0.24f to -0.44f, 0.6f to -0.2f, 0.88f to 0.24f, 1.0f to 0.6f,
+    )
+    for ((dx, dy) in fronds) {
+        val tipX = palm.crownX + dx * palm.frond
+        val tipY = palm.crownY + dy * palm.frond
+        val lift = minOf(dy, 0f) * palm.frond
+        path.moveTo(palm.crownX, palm.crownY)
+        path.quadraticBezierTo(palm.crownX + dx * palm.frond * 0.5f, palm.crownY + lift * 0.6f - palm.frond * 0.34f, tipX, tipY)
+        path.quadraticBezierTo(palm.crownX + dx * palm.frond * 0.56f, palm.crownY + lift * 0.5f - palm.frond * 0.12f, palm.crownX, palm.crownY)
+        path.close()
+    }
+    path.addOval(Rect(palm.crownX - 26f, palm.crownY - 20f, palm.crownX + 26f, palm.crownY + 24f))
+    return path
+}
+
+private fun easeOutCubic(x: Float): Float = 1f - (1f - x).pow(3)

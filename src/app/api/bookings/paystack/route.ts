@@ -1,3 +1,4 @@
+import { oldFeeStillHonoured, paymentFeePercent, serviceFeeWithPaymentCost } from "@/lib/bookings/service-fee";
 import { NextResponse } from "next/server";
 import { differenceInCalendarDays } from "date-fns";
 import { failJson } from "@/lib/api-errors";
@@ -496,7 +497,8 @@ export async function POST(req: Request) {
       settings?.platform_fee_percent ??
         (Number.isFinite(envPlatformFee) ? envPlatformFee : 10),
     );
-    const platformFee = subtotal * (Math.max(platformFeePercent, 0) / 100);
+    // What Hayame keeps. The fee charged adds Paystack's cut on top, further down.
+    const hayameShare = subtotal * (Math.max(platformFeePercent, 0) / 100);
     const insuranceFee = Math.max(Number(car.insurance_fee ?? 0), 0);
     const deliveryFee = deliveryAddress
       ? Math.max(Number(car.delivery_fee ?? 0), 0)
@@ -510,14 +512,23 @@ export async function POST(req: Request) {
       : tripOutsideListingRegion
         ? Math.max(Number(car.outside_accra_fee ?? 0), 0)
         : 0;
-    const total =
+    // Everything in the payment except the service fee. Paystack's percentage is
+    // charged on all of it, so the fee is topped up to cover that (see service-fee.ts).
+    const otherCharges =
       subtotal +
-      platformFee +
       insuranceFee +
       deliveryFee +
       outsideAccraSurcharge +
       depositAmount;
-    const expectedAmount = Math.round(total * 100);
+    let platformFee = serviceFeeWithPaymentCost(
+      hayameShare,
+      otherCharges,
+      paymentFeePercent(),
+    );
+    let total = otherCharges + platformFee;
+    let expectedAmount = Math.round(total * 100);
+    // What this checkout would have cost before the fee covered Paystack's cut.
+    const oldExpectedAmount = Math.round((otherCharges + hayameShare) * 100);
 
     let tx: any;
 
@@ -641,6 +652,16 @@ export async function POST(req: Request) {
         },
         { status: 400 },
       );
+    }
+    if (
+      tx.amount === oldExpectedAmount &&
+      tx.amount !== expectedAmount &&
+      oldFeeStillHonoured()
+    ) {
+      // Started before the fee change: honour the price that was quoted.
+      platformFee = hayameShare;
+      total = otherCharges + hayameShare;
+      expectedAmount = oldExpectedAmount;
     }
     if (tx.amount !== expectedAmount) {
       await refundAfterChargeFailure(

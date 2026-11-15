@@ -3299,8 +3299,15 @@ private struct HostDecisionStamp: View {
 struct HostEarningsScreen: View {
     @EnvironmentObject private var appState: AppState
     @State private var revealed = false
+    @State private var showPayoutDetails = false
 
     private let earningStatuses: Set<BookingStatus> = [.awaitingHost, .confirmed, .completed]
+
+    /// Server figures, once loaded and payouts are switched on.
+    private var payouts: PayoutSummaryDTO? {
+        guard let summary = appState.payoutSummary, summary.available else { return nil }
+        return summary
+    }
 
     private var earningBookings: [Booking] {
         appState.hostBookings.filter { earningStatuses.contains($0.status) }
@@ -3374,12 +3381,20 @@ struct HostEarningsScreen: View {
                         .coachTour(.hostEarnings)
                         .hayameAppear(index: 1)
 
-                    trendCard
-                        .coachMark("hostEarnings.trend")
+                    payoutMethodCard
                         .hayameAppear(index: 2)
 
-                    payoutHistory
+                    trendCard
+                        .coachMark("hostEarnings.trend")
                         .hayameAppear(index: 3)
+
+                    if let payouts, !payouts.payouts.isEmpty {
+                        paymentsToYou(payouts.payouts)
+                            .hayameAppear(index: 4)
+                    }
+
+                    payoutHistory
+                        .hayameAppear(index: 5)
                 }
 
                 Color.clear.frame(height: 8)
@@ -3390,6 +3405,14 @@ struct HostEarningsScreen: View {
         .toolbar(.hidden, for: .navigationBar)
         .refreshable {
             await appState.refreshAllRemoteData()
+            await appState.refreshPayoutSummary()
+        }
+        .task {
+            await appState.refreshPayoutSummary()
+        }
+        .sheet(isPresented: $showPayoutDetails) {
+            HostPayoutDetailsSheet(current: appState.payoutSummary?.method)
+                .environmentObject(appState)
         }
         .onAppear {
             withAnimation(HayameMotion.respecting(HayameMotion.gentle).delay(0.3)) {
@@ -3399,6 +3422,81 @@ struct HostEarningsScreen: View {
     }
 
     // MARK: Sections
+
+    /// Where Hayame sends this host's money, with a way to set or change it.
+    private var payoutMethodCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Where you get paid")
+                .font(.hayame(size: 17, weight: .bold))
+                .foregroundStyle(HayameTheme.brandNavy)
+
+            if let summary = appState.payoutSummary, !summary.available {
+                Text("Payout details will be available here shortly.")
+                    .font(.hayame(size: 13, weight: .medium))
+                    .foregroundStyle(HayameTheme.mutedText)
+            } else if let method = appState.payoutSummary?.method {
+                HStack(spacing: 12) {
+                    Image(systemName: method.method == "bank" ? "building.columns.fill" : "iphone")
+                        .font(.hayame(size: 16, weight: .bold))
+                        .foregroundStyle(HayameTheme.brandBlue)
+                        .frame(width: 42, height: 42)
+                        .background(HayameTheme.brandBlue.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(method.providerName)
+                            .font(.hayame(size: 15, weight: .bold))
+                            .foregroundStyle(HayameTheme.brandNavy)
+                        Text("\(method.accountNumberMasked)  \(method.accountName)")
+                            .font(.hayame(size: 12, weight: .medium))
+                            .foregroundStyle(HayameTheme.mutedText)
+                            .lineLimit(1)
+                        if method.nameVerified {
+                            Text("Name confirmed")
+                                .font(.hayame(size: 11, weight: .bold))
+                                .foregroundStyle(HayameTheme.success)
+                        }
+                    }
+                    Spacer(minLength: 8)
+                    Button("Change") {
+                        HayameHaptics.light()
+                        showPayoutDetails = true
+                    }
+                    .font(.hayame(size: 14, weight: .bold))
+                    .foregroundStyle(HayameTheme.brandBlue)
+                    .frame(minHeight: 44)
+                }
+            } else {
+                Text("Tell us where to send your earnings: mobile money or a bank account in Ghana.")
+                    .font(.hayame(size: 13, weight: .medium))
+                    .foregroundStyle(HayameTheme.mutedText)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button {
+                    HayameHaptics.light()
+                    showPayoutDetails = true
+                } label: {
+                    Text("Add payout details")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(PrimaryPillButtonStyle())
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .hayameCard()
+    }
+
+    /// Payments Hayame has made to this host, newest first.
+    private func paymentsToYou(_ payments: [PayoutPaymentDTO]) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Payments to you")
+                .font(.hayame(size: 17, weight: .bold))
+                .foregroundStyle(HayameTheme.brandNavy)
+            VStack(spacing: 0) {
+                ForEach(Array(payments.prefix(12).enumerated()), id: \.element.id) { index, payment in
+                    HostPaymentRow(payment: payment)
+                    if index < min(payments.count, 12) - 1 { HostThinDivider() }
+                }
+            }
+        }
+    }
 
     private var header: some View {
         HStack(alignment: .center, spacing: 12) {
@@ -3432,23 +3530,62 @@ struct HostEarningsScreen: View {
                 revealed: revealed
             )
             .coachMark("hostEarnings.month")
-            HStack(spacing: 10) {
-                HostEarningTile(
-                    title: "Total earned",
-                    value: HostMoney.format(totalEarned),
-                    placeholder: "GHS 0",
-                    systemImage: "cedisign.circle.fill",
-                    tint: HayameTheme.brandBlue,
-                    revealed: revealed
-                )
-                HostEarningTile(
-                    title: "Pending approval",
-                    value: HostMoney.format(pendingPayout),
-                    placeholder: "GHS 0",
-                    systemImage: "hourglass",
-                    tint: HayameTheme.warning,
-                    revealed: revealed
-                )
+            if let payouts {
+                HStack(spacing: 10) {
+                    HostEarningTile(
+                        title: "Total earned",
+                        value: HostMoney.format(Int(payouts.totals.earned.rounded())),
+                        placeholder: "GHS 0",
+                        systemImage: "cedisign.circle.fill",
+                        tint: HayameTheme.brandBlue,
+                        revealed: revealed
+                    )
+                    HostEarningTile(
+                        title: "Paid to you",
+                        value: HostMoney.format(Int(payouts.totals.paidOut.rounded())),
+                        placeholder: "GHS 0",
+                        systemImage: "checkmark.circle.fill",
+                        tint: HayameTheme.success,
+                        revealed: revealed
+                    )
+                }
+                HStack(spacing: 10) {
+                    HostEarningTile(
+                        title: "Waiting to be paid",
+                        value: HostMoney.format(Int((payouts.totals.ready + payouts.totals.inProgress + payouts.totals.onHold).rounded())),
+                        placeholder: "GHS 0",
+                        systemImage: "hourglass",
+                        tint: HayameTheme.warning,
+                        revealed: revealed
+                    )
+                    HostEarningTile(
+                        title: "Upcoming trips",
+                        value: HostMoney.format(Int(payouts.totals.upcoming.rounded())),
+                        placeholder: "GHS 0",
+                        systemImage: "calendar.badge.clock",
+                        tint: HayameTheme.brandBlue,
+                        revealed: revealed
+                    )
+                }
+            } else {
+                HStack(spacing: 10) {
+                    HostEarningTile(
+                        title: "Total earned",
+                        value: HostMoney.format(totalEarned),
+                        placeholder: "GHS 0",
+                        systemImage: "cedisign.circle.fill",
+                        tint: HayameTheme.brandBlue,
+                        revealed: revealed
+                    )
+                    HostEarningTile(
+                        title: "Pending approval",
+                        value: HostMoney.format(pendingPayout),
+                        placeholder: "GHS 0",
+                        systemImage: "hourglass",
+                        tint: HayameTheme.warning,
+                        revealed: revealed
+                    )
+                }
             }
         }
     }
@@ -3500,7 +3637,7 @@ struct HostEarningsScreen: View {
     private var payoutHistory: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline) {
-                Text("Payout history")
+                Text("Month by month")
                     .font(.hayame(size: 17, weight: .bold))
                     .foregroundStyle(HayameTheme.brandNavy)
                 Spacer()
@@ -3641,7 +3778,7 @@ private struct HostPayoutRow: View {
                 Text(bucket.month)
                     .font(.hayame(size: 15, weight: .bold))
                     .foregroundStyle(HayameTheme.brandNavy)
-                Text(bucket.amount == 0 ? "No trips" : (bucket.isPending ? "Includes trips awaiting approval" : "Paid out"))
+                Text(bucket.amount == 0 ? "No trips" : (bucket.isPending ? "Includes trips awaiting approval" : "Booked"))
                     .font(.hayame(size: 12, weight: .medium))
                     .foregroundStyle(HayameTheme.mutedText)
             }
@@ -5282,5 +5419,320 @@ private struct HostSegmentedProgress: View {
             }
         }
         .animation(HayameMotion.gentle, value: currentIndex)
+    }
+}
+
+// MARK: - Host payouts
+
+/// One payment Hayame made to the host.
+private struct HostPaymentRow: View {
+    let payment: PayoutPaymentDTO
+
+    private var label: (text: String, tint: Color, icon: String) {
+        switch payment.status {
+        case "paid": return ("Paid", HayameTheme.success, "checkmark")
+        case "processing": return ("Being sent", HayameTheme.brandBlue, "arrow.up.right")
+        case "reversed": return ("Returned", HayameTheme.danger, "arrow.uturn.backward")
+        default: return ("Did not go through", HayameTheme.danger, "xmark")
+        }
+    }
+
+    private var dateText: String {
+        let raw = payment.paidAt ?? payment.createdAt
+        let parser = ISO8601DateFormatter()
+        parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let plain = ISO8601DateFormatter()
+        guard let date = parser.date(from: raw) ?? plain.date(from: raw) else { return "" }
+        return date.formatted(.dateTime.day().month(.abbreviated).year())
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: label.icon)
+                .font(.hayame(size: 13, weight: .bold))
+                .foregroundStyle(label.tint)
+                .frame(width: 34, height: 34)
+                .background(label.tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            VStack(alignment: .leading, spacing: 2) {
+                Text("\(label.text)\(dateText.isEmpty ? "" : ", \(dateText)")")
+                    .font(.hayame(size: 15, weight: .bold))
+                    .foregroundStyle(HayameTheme.brandNavy)
+                Text("\(payment.providerName) \(payment.accountNumberMasked)")
+                    .font(.hayame(size: 12, weight: .medium))
+                    .foregroundStyle(HayameTheme.mutedText)
+                    .lineLimit(1)
+            }
+            Spacer()
+            Text(HostMoney.format(Int(payment.amount.rounded())))
+                .font(.hayame(size: 15, weight: .bold))
+                .foregroundStyle(HayameTheme.brandNavy)
+        }
+        .padding(.vertical, 12)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// The form where a host says where to be paid: mobile money or a bank account.
+struct HostPayoutDetailsSheet: View {
+    let current: PayoutMethodDTO?
+
+    @EnvironmentObject private var appState: AppState
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var kind = "mobile_money"
+    @State private var providers: PayoutProvidersDTO?
+    @State private var providerCode = ""
+    @State private var accountNumber = ""
+    @State private var accountName = ""
+    @State private var isLoadingProviders = false
+    @State private var isSaving = false
+    @State private var errorMessage: String?
+    @State private var savedMessage: String?
+
+    private var options: [PayoutProviderDTO] {
+        (kind == "bank" ? providers?.banks : providers?.mobileMoney) ?? []
+    }
+
+    private var chosen: PayoutProviderDTO? {
+        options.first { $0.code == providerCode }
+    }
+
+    private var canSave: Bool {
+        !providerCode.isEmpty
+            && accountNumber.filter(\.isNumber).count >= 8
+            && accountName.trimmingCharacters(in: .whitespacesAndNewlines).count >= 3
+            && !isSaving
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    if let savedMessage {
+                        confirmation(savedMessage)
+                    } else {
+                        form
+                    }
+                }
+                .padding(20)
+            }
+            .background(HayameTheme.pageBackground.ignoresSafeArea())
+            .navigationTitle("Payout details")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(savedMessage == nil ? "Cancel" : "Done") { dismiss() }
+                        .font(.hayame(size: 15, weight: .semibold))
+                        .disabled(isSaving)
+                }
+            }
+        }
+        .interactiveDismissDisabled(isSaving)
+        .task { await loadProviders() }
+        .onAppear {
+            if let current {
+                kind = current.method == "bank" ? "bank" : "mobile_money"
+                providerCode = current.providerCode
+                accountName = current.accountName
+            }
+        }
+    }
+
+    private var form: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            Text("Choose where Hayame should send your earnings. You can be paid to mobile money or to a bank account in Ghana.")
+                .font(.hayame(size: 14, weight: .regular))
+                .foregroundStyle(HayameTheme.brandNavy.opacity(0.84))
+                .fixedSize(horizontal: false, vertical: true)
+
+            HStack(spacing: 10) {
+                kindButton("mobile_money", title: "Mobile money", icon: "iphone")
+                kindButton("bank", title: "Bank account", icon: "building.columns.fill")
+            }
+
+            VStack(alignment: .leading, spacing: 8) {
+                fieldLabel(kind == "bank" ? "Your bank" : "Your network")
+                if isLoadingProviders && providers == nil {
+                    SkeletonBlock(height: 50, cornerRadius: 14)
+                } else {
+                    Menu {
+                        let recommended = options.filter(\.recommended)
+                        let others = options.filter { !$0.recommended }
+                        if !recommended.isEmpty {
+                            Section("Recommended") {
+                                ForEach(recommended) { item in
+                                    Button(item.name) { providerCode = item.code }
+                                }
+                            }
+                        }
+                        if !others.isEmpty {
+                            Section(kind == "bank" ? "All other banks" : "Other networks") {
+                                ForEach(others) { item in
+                                    Button(item.name) { providerCode = item.code }
+                                }
+                            }
+                        }
+                    } label: {
+                        HStack {
+                            Text(chosen?.name ?? "Choose one")
+                                .font(.hayame(size: 15, weight: .semibold))
+                                .foregroundStyle(chosen == nil ? HayameTheme.mutedText : HayameTheme.brandNavy)
+                                .lineLimit(1)
+                            Spacer()
+                            Image(systemName: "chevron.up.chevron.down")
+                                .font(.hayame(size: 12, weight: .bold))
+                                .foregroundStyle(HayameTheme.mutedText)
+                        }
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 50)
+                        .background(HayameTheme.cardBackground, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(HayameTheme.cardStroke, lineWidth: 1))
+                    }
+                    if let note = chosen?.note {
+                        Text(note)
+                            .font(.hayame(size: 12, weight: .semibold))
+                            .foregroundStyle(HayameTheme.success)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 8) {
+                fieldLabel(kind == "bank" ? "Account number" : "Mobile money number")
+                TextField(kind == "bank" ? "Digits only" : "024 123 4567", text: $accountNumber)
+                    .keyboardType(.numberPad)
+                    .textContentType(.none)
+                    .autocorrectionDisabled()
+                    .modifier(PayoutFieldStyle())
+            }
+
+            VStack(alignment: .leading, spacing: 8) {
+                fieldLabel("Name on the account")
+                TextField("Exactly as your bank or network has it", text: $accountName)
+                    .textInputAutocapitalization(.words)
+                    .autocorrectionDisabled()
+                    .modifier(PayoutFieldStyle())
+            }
+
+            if let errorMessage {
+                Text(errorMessage)
+                    .font(.hayame(size: 13, weight: .semibold))
+                    .foregroundStyle(HayameTheme.danger)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isStaticText)
+            }
+
+            Button {
+                Task { await save() }
+            } label: {
+                HStack(spacing: 8) {
+                    if isSaving { ProgressView().tint(.white) }
+                    Text(isSaving ? "Saving" : "Save payout details")
+                }
+                .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(PrimaryPillButtonStyle())
+            .disabled(!canSave)
+            .opacity(canSave ? 1 : 0.55)
+
+            Text("We email you every time these details change. Hayame staff will never ask for your PIN or password.")
+                .font(.hayame(size: 12, weight: .medium))
+                .foregroundStyle(HayameTheme.mutedText)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func confirmation(_ message: String) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Image(systemName: "checkmark")
+                .font(.hayame(size: 22, weight: .bold))
+                .foregroundStyle(HayameTheme.success)
+                .frame(width: 56, height: 56)
+                .background(HayameTheme.success.opacity(0.14), in: Circle())
+                .accessibilityHidden(true)
+            Text("Payout details saved")
+                .font(.hayame(size: 24, weight: .bold))
+                .foregroundStyle(HayameTheme.brandNavy)
+            Text(message)
+                .font(.hayame(size: 15, weight: .regular))
+                .foregroundStyle(HayameTheme.brandNavy.opacity(0.84))
+                .fixedSize(horizontal: false, vertical: true)
+            Button {
+                dismiss()
+            } label: {
+                Text("Done").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(PrimaryPillButtonStyle())
+        }
+    }
+
+    private func kindButton(_ value: String, title: String, icon: String) -> some View {
+        let selected = kind == value
+        return Button {
+            guard kind != value else { return }
+            HayameHaptics.light()
+            kind = value
+            providerCode = ""
+            errorMessage = nil
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: icon).font(.hayame(size: 14, weight: .bold))
+                Text(title).font(.hayame(size: 14, weight: .bold))
+            }
+            .foregroundStyle(selected ? HayameTheme.brandBlue : HayameTheme.mutedText)
+            .frame(maxWidth: .infinity, minHeight: 50)
+            .background(selected ? HayameTheme.brandBlue.opacity(0.12) : HayameTheme.cardBackground, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(selected ? HayameTheme.brandBlue : HayameTheme.cardStroke, lineWidth: selected ? 1.5 : 1))
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func fieldLabel(_ text: String) -> some View {
+        Text(text)
+            .font(.hayame(size: 13, weight: .bold))
+            .foregroundStyle(HayameTheme.brandNavy)
+    }
+
+    private func loadProviders() async {
+        guard providers == nil else { return }
+        isLoadingProviders = true
+        defer { isLoadingProviders = false }
+        do {
+            providers = try await appState.loadPayoutProviders()
+        } catch {
+            errorMessage = (error as? APIError)?.message ?? "We couldn't load the list of banks. Check your connection and try again."
+        }
+    }
+
+    private func save() async {
+        errorMessage = nil
+        isSaving = true
+        defer { isSaving = false }
+        do {
+            let message = try await appState.savePayoutMethod(
+                method: kind,
+                providerCode: providerCode,
+                accountNumber: accountNumber,
+                accountName: accountName.trimmingCharacters(in: .whitespacesAndNewlines)
+            )
+            HayameHaptics.success()
+            withAnimation(HayameMotion.gentle) { savedMessage = message }
+        } catch {
+            HayameHaptics.error()
+            errorMessage = (error as? APIError)?.message ?? "We couldn't save your payout details. Please try again."
+        }
+    }
+}
+
+private struct PayoutFieldStyle: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .font(.hayame(size: 15, weight: .semibold))
+            .foregroundStyle(HayameTheme.brandNavy)
+            .padding(.horizontal, 14)
+            .frame(minHeight: 50)
+            .background(HayameTheme.cardBackground, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(HayameTheme.cardStroke, lineWidth: 1))
     }
 }

@@ -130,8 +130,14 @@ struct CarsEnvelopeDTO: Decodable {
 }
 
 struct CarsMetaDTO: Decodable {
-    /// Platform fee the server charges on top of the daily rate, as a percent.
+    /// One percentage of the rental that approximates the service fee. Kept for
+    /// app versions that only know "fee = rental x percent".
     let platform_fee_percent: DoubleOrIntOrString?
+    /// Hayame's own share of the rental, as a percent.
+    let service_fee_percent: DoubleOrIntOrString?
+    /// The payment processor's percentage of the whole payment, which the
+    /// service fee is topped up to cover.
+    let payment_fee_percent: DoubleOrIntOrString?
 }
 
 struct CarDetailEnvelopeDTO: Decodable {
@@ -367,6 +373,184 @@ struct TermsEnvelopeDTO: Decodable {
     init(from decoder: Decoder) throws {
         let container = try? decoder.container(keyedBy: CodingKeys.self)
         data = try? container?.decodeIfPresent(TermsDTO.self, forKey: .data)
+    }
+}
+
+// MARK: - Host payouts
+//
+// `GET /api/payouts/providers`, `GET /api/payouts/summary` and
+// `PUT /api/payouts/method`. Everything is read leniently: a missing or
+// unexpected field never fails the whole reply.
+
+struct PayoutProviderDTO: Decodable, Identifiable, Hashable {
+    let code: String
+    let name: String
+    let method: String
+    let recommended: Bool
+    let note: String?
+
+    var id: String { "\(method):\(code)" }
+
+    private enum CodingKeys: String, CodingKey { case code, name, method, recommended, note }
+
+    init(from decoder: Decoder) throws {
+        let c = try? decoder.container(keyedBy: CodingKeys.self)
+        code = ((try? c?.decodeIfPresent(String.self, forKey: .code)) ?? nil) ?? ""
+        name = ((try? c?.decodeIfPresent(String.self, forKey: .name)) ?? nil) ?? ""
+        method = ((try? c?.decodeIfPresent(String.self, forKey: .method)) ?? nil) ?? "bank"
+        recommended = ((try? c?.decodeIfPresent(Bool.self, forKey: .recommended)) ?? nil) ?? false
+        note = (try? c?.decodeIfPresent(String.self, forKey: .note)) ?? nil
+    }
+}
+
+struct PayoutProvidersDTO: Decodable {
+    let mobileMoney: [PayoutProviderDTO]
+    let banks: [PayoutProviderDTO]
+
+    private enum CodingKeys: String, CodingKey { case mobileMoney = "mobile_money", banks }
+
+    init(from decoder: Decoder) throws {
+        let c = try? decoder.container(keyedBy: CodingKeys.self)
+        mobileMoney = (((try? c?.decodeIfPresent([PayoutProviderDTO].self, forKey: .mobileMoney)) ?? nil) ?? []).filter { !$0.code.isEmpty }
+        banks = (((try? c?.decodeIfPresent([PayoutProviderDTO].self, forKey: .banks)) ?? nil) ?? []).filter { !$0.code.isEmpty }
+    }
+}
+
+struct PayoutProvidersEnvelopeDTO: Decodable {
+    let data: PayoutProvidersDTO?
+    private enum CodingKeys: String, CodingKey { case data }
+    init(from decoder: Decoder) throws {
+        let c = try? decoder.container(keyedBy: CodingKeys.self)
+        data = (try? c?.decodeIfPresent(PayoutProvidersDTO.self, forKey: .data)) ?? nil
+    }
+}
+
+/// Where the host is paid. The account number only ever arrives masked.
+struct PayoutMethodDTO: Decodable, Equatable {
+    let method: String
+    let providerCode: String
+    let providerName: String
+    let accountNumberMasked: String
+    let accountName: String
+    let nameVerified: Bool
+
+    private enum CodingKeys: String, CodingKey {
+        case method
+        case providerCode = "provider_code"
+        case providerName = "provider_name"
+        case accountNumberMasked = "account_number_masked"
+        case accountName = "account_name"
+        case nameVerified = "name_verified"
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try? decoder.container(keyedBy: CodingKeys.self)
+        method = ((try? c?.decodeIfPresent(String.self, forKey: .method)) ?? nil) ?? "bank"
+        providerCode = ((try? c?.decodeIfPresent(String.self, forKey: .providerCode)) ?? nil) ?? ""
+        providerName = ((try? c?.decodeIfPresent(String.self, forKey: .providerName)) ?? nil) ?? ""
+        accountNumberMasked = ((try? c?.decodeIfPresent(String.self, forKey: .accountNumberMasked)) ?? nil) ?? ""
+        accountName = ((try? c?.decodeIfPresent(String.self, forKey: .accountName)) ?? nil) ?? ""
+        nameVerified = ((try? c?.decodeIfPresent(Bool.self, forKey: .nameVerified)) ?? nil) ?? false
+    }
+}
+
+struct PayoutTotalsDTO: Decodable, Equatable {
+    var earned = 0.0, paidOut = 0.0, inProgress = 0.0, ready = 0.0, onHold = 0.0, upcoming = 0.0
+
+    private enum CodingKeys: String, CodingKey {
+        case earned, ready, upcoming
+        case paidOut = "paid_out"
+        case inProgress = "in_progress"
+        case onHold = "on_hold"
+    }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try? decoder.container(keyedBy: CodingKeys.self)
+        func number(_ key: CodingKeys) -> Double { ((try? c?.decodeIfPresent(Double.self, forKey: key)) ?? nil) ?? 0 }
+        earned = number(.earned); paidOut = number(.paidOut); inProgress = number(.inProgress)
+        ready = number(.ready); onHold = number(.onHold); upcoming = number(.upcoming)
+    }
+}
+
+/// One payment Hayame has made to the host.
+struct PayoutPaymentDTO: Decodable, Identifiable, Equatable {
+    let id: String
+    let amount: Double
+    let status: String
+    let providerName: String
+    let accountNumberMasked: String
+    let createdAt: String
+    let paidAt: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case id, amount, status
+        case providerName = "provider_name"
+        case accountNumberMasked = "account_number_masked"
+        case createdAt = "created_at"
+        case paidAt = "paid_at"
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try? decoder.container(keyedBy: CodingKeys.self)
+        id = ((try? c?.decodeIfPresent(String.self, forKey: .id)) ?? nil) ?? UUID().uuidString
+        amount = ((try? c?.decodeIfPresent(Double.self, forKey: .amount)) ?? nil) ?? 0
+        status = ((try? c?.decodeIfPresent(String.self, forKey: .status)) ?? nil) ?? "processing"
+        providerName = ((try? c?.decodeIfPresent(String.self, forKey: .providerName)) ?? nil) ?? ""
+        accountNumberMasked = ((try? c?.decodeIfPresent(String.self, forKey: .accountNumberMasked)) ?? nil) ?? ""
+        createdAt = ((try? c?.decodeIfPresent(String.self, forKey: .createdAt)) ?? nil) ?? ""
+        paidAt = (try? c?.decodeIfPresent(String.self, forKey: .paidAt)) ?? nil
+    }
+}
+
+struct PayoutSummaryDTO: Decodable, Equatable {
+    let available: Bool
+    let totals: PayoutTotalsDTO
+    let payouts: [PayoutPaymentDTO]
+    let method: PayoutMethodDTO?
+
+    private enum CodingKeys: String, CodingKey { case available, totals, payouts, method }
+
+    init(from decoder: Decoder) throws {
+        let c = try? decoder.container(keyedBy: CodingKeys.self)
+        available = ((try? c?.decodeIfPresent(Bool.self, forKey: .available)) ?? nil) ?? false
+        totals = ((try? c?.decodeIfPresent(PayoutTotalsDTO.self, forKey: .totals)) ?? nil) ?? PayoutTotalsDTO()
+        payouts = ((try? c?.decodeIfPresent([PayoutPaymentDTO].self, forKey: .payouts)) ?? nil) ?? []
+        let saved = (try? c?.decodeIfPresent(PayoutMethodDTO.self, forKey: .method)) ?? nil
+        method = (saved?.providerName.isEmpty == false) ? saved : nil
+    }
+}
+
+struct PayoutSummaryEnvelopeDTO: Decodable {
+    let data: PayoutSummaryDTO?
+    let message: String?
+    private enum CodingKeys: String, CodingKey { case data, message }
+    init(from decoder: Decoder) throws {
+        let c = try? decoder.container(keyedBy: CodingKeys.self)
+        data = (try? c?.decodeIfPresent(PayoutSummaryDTO.self, forKey: .data)) ?? nil
+        message = (try? c?.decodeIfPresent(String.self, forKey: .message)) ?? nil
+    }
+}
+
+/// Reply to saving the payout account: the saved method and a line to show the host.
+struct PayoutMethodSavedDTO: Decodable {
+    let method: PayoutMethodDTO?
+    private enum CodingKeys: String, CodingKey { case method }
+    init(from decoder: Decoder) throws {
+        let c = try? decoder.container(keyedBy: CodingKeys.self)
+        method = (try? c?.decodeIfPresent(PayoutMethodDTO.self, forKey: .method)) ?? nil
+    }
+}
+
+struct PayoutMethodSavedEnvelopeDTO: Decodable {
+    let data: PayoutMethodSavedDTO?
+    let message: String?
+    private enum CodingKeys: String, CodingKey { case data, message }
+    init(from decoder: Decoder) throws {
+        let c = try? decoder.container(keyedBy: CodingKeys.self)
+        data = (try? c?.decodeIfPresent(PayoutMethodSavedDTO.self, forKey: .data)) ?? nil
+        message = (try? c?.decodeIfPresent(String.self, forKey: .message)) ?? nil
     }
 }
 
@@ -1295,6 +1479,39 @@ struct APIClient {
             body: nil as EmptyResponse?,
             baseURL: baseURL,
             token: nil
+        )
+    }
+
+    // MARK: - Host payouts
+
+    func getPayoutProviders(baseURL: String, token: String) async throws -> PayoutProvidersEnvelopeDTO {
+        try await request(path: "/api/payouts/providers", method: .GET, body: nil as EmptyResponse?, baseURL: baseURL, token: token)
+    }
+
+    func getPayoutSummary(baseURL: String, token: String) async throws -> PayoutSummaryEnvelopeDTO {
+        try await request(path: "/api/payouts/summary", method: .GET, body: nil as EmptyResponse?, baseURL: baseURL, token: token)
+    }
+
+    func savePayoutMethod(
+        baseURL: String,
+        token: String,
+        method: String,
+        providerCode: String,
+        accountNumber: String,
+        accountName: String
+    ) async throws -> PayoutMethodSavedEnvelopeDTO {
+        struct Payload: Encodable {
+            let method: String
+            let provider_code: String
+            let account_number: String
+            let account_name: String
+        }
+        return try await request(
+            path: "/api/payouts/method",
+            method: .PUT,
+            body: Payload(method: method, provider_code: providerCode, account_number: accountNumber, account_name: accountName),
+            baseURL: baseURL,
+            token: token
         )
     }
 

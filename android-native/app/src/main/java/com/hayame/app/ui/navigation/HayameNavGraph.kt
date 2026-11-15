@@ -96,6 +96,7 @@ import com.hayame.app.ui.screens.HostFavoritesScreen
 import com.hayame.app.ui.screens.HostListingPhotosScreen
 import com.hayame.app.ui.screens.HostPublicProfileScreen
 import com.hayame.app.ui.screens.HostReviewsScreen
+import com.hayame.app.ui.screens.HostPayoutDetailsScreen
 import com.hayame.app.ui.screens.HostShell
 import com.hayame.app.ui.screens.LoginScreen
 import com.hayame.app.ui.screens.MainShell
@@ -118,8 +119,9 @@ import com.hayame.app.ui.theme.LocalHayameColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-// Long enough for the splash to draw the wordmark, slide the car in and show the loader dots.
-private const val SplashMinimumDurationMs = 1_400L
+// Long enough for the whole splash animation to be seen: the letters are in place by 1.2 s and
+// the car by 1.8 s, the glint crosses the logo from 1.75 s and everything is at rest by 2.5 s.
+private const val SplashMinimumDurationMs = 2_600L
 
 @Composable
 fun HayameNavApp(
@@ -759,6 +761,7 @@ fun HayameNavApp(
                             onOpenProtection = { navController.navigate(NavRoutes.Protection) },
                             onOpenCancellation = { navController.navigate(NavRoutes.Cancellation) },
                             onOpenReviews = { navController.navigate(NavRoutes.HostReviews) },
+                            onOpenPayoutDetails = { navController.navigate(NavRoutes.HostPayoutDetails) { launchSingleTop = true } },
                             onOpenSettings = { navController.navigate(NavRoutes.settings(false)) },
                             onEditProfile = { navController.navigate(NavRoutes.Profile) },
                             onOpenTerms = openTerms,
@@ -927,6 +930,12 @@ fun HayameNavApp(
                                 launchSingleTop = true
                             }
                         }
+                    }
+                    composable(NavRoutes.HostPayoutDetails) {
+                        HostPayoutDetailsScreen(
+                            viewModel = viewModel,
+                            onBack = { navController.popBackStack() },
+                        )
                     }
                     composable(NavRoutes.HostReviews) {
                         HostReviewsScreen(
