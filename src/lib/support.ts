@@ -7,6 +7,18 @@ export const SUPPORT_ADDRESS =
 export const YOUTUBE_CHANNEL_URL =
   process.env.NEXT_PUBLIC_YOUTUBE_URL?.trim() ||
   "https://www.youtube.com/channel/UCTVQIFG7luHCJINREQTYzjg";
+/** Hayame's official social accounts, in the order the footer shows them. */
+export const INSTAGRAM_URL =
+  process.env.NEXT_PUBLIC_INSTAGRAM_URL?.trim() ||
+  "https://www.instagram.com/hayameofficial/";
+export const FACEBOOK_URL =
+  process.env.NEXT_PUBLIC_FACEBOOK_URL?.trim() ||
+  "https://web.facebook.com/people/Hayame/61586173402672/";
+export const X_URL =
+  process.env.NEXT_PUBLIC_X_URL?.trim() || "https://x.com/hayameofficial";
+export const SNAPCHAT_URL =
+  process.env.NEXT_PUBLIC_SNAPCHAT_URL?.trim() ||
+  "https://snapchat.com/t/Dyf51i3d";
 export const IOS_APP_STORE_URL =
   process.env.NEXT_PUBLIC_IOS_APP_STORE_URL?.trim() ||
   "https://apps.apple.com/gh/app/hayame/id6760410961";
