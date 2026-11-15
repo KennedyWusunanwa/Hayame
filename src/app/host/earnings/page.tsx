@@ -1,89 +1,179 @@
+import { format, parseISO } from "date-fns";
+import { CalendarClock, CheckCircle2, Clock3, WalletCards } from "lucide-react";
 import { EarningsChart } from "@/components/dashboard/earnings-chart";
-import { HostStatTile } from "@/components/dashboard/host-stat-tile";
-import { CheckCircle2, Clock3, WalletCards } from "lucide-react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import { formatCurrency } from "@/lib/utils";
 import { HostPageHeader } from "@/components/dashboard/host-page-header";
+import { HostStatTile } from "@/components/dashboard/host-stat-tile";
+import { PayoutMethodCard } from "@/components/host/payout-method-card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { getHostLedger, getPayoutMethod, payoutMethodDto, type EarningState, type HostLedger } from "@/lib/payouts";
+import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { formatCurrency } from "@/lib/utils";
 
-const payouts = [
-  { month: "Aug", amount: 5200, status: "paid" },
-  { month: "Sep", amount: 6100, status: "paid" },
-  { month: "Oct", amount: 6800, status: "paid" },
-  { month: "Nov", amount: 7600, status: "pending" },
-];
+export const dynamic = "force-dynamic";
 
-const earningsSeries = payouts.map((p) => ({
-  month: p.month,
-  earnings: p.amount,
-}));
+const STATE_LABEL: Record<EarningState, { label: string; className: string }> = {
+  paid_out: { label: "Paid", className: "bg-emerald-50 text-emerald-700" },
+  in_progress: { label: "Being sent", className: "bg-sky-50 text-brand" },
+  ready: { label: "Ready to pay", className: "bg-amber-50 text-amber-700" },
+  on_hold: { label: "On hold: dispute open", className: "bg-rose-50 text-rose-700" },
+  upcoming: { label: "After the trip", className: "bg-slate-100 text-slate-600" },
+};
 
-export default function EarningsPage() {
+function day(value?: string | null) {
+  if (!value) return "";
+  try {
+    return format(parseISO(value), "d MMM yyyy");
+  } catch {
+    return value;
+  }
+}
+
+/** Earnings per month for the last six months, by the day each trip ended. */
+function monthlySeries(ledger: HostLedger) {
+  const now = new Date();
+  const months = Array.from({ length: 6 }, (_, index) => {
+    const date = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - (5 - index), 1));
+    return { key: date.toISOString().slice(0, 7), month: format(date, "MMM"), earnings: 0 };
+  });
+  for (const line of ledger.lines) {
+    const bucket = months.find((item) => item.key === line.end_date.slice(0, 7));
+    if (bucket) bucket.earnings += line.amount;
+  }
+  return months.map(({ month, earnings }) => ({ month, earnings: Math.round(earnings) }));
+}
+
+export default async function EarningsPage() {
+  const supabase = await createSupabaseServerClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  const hostId = user?.id ?? "";
+
+  let ledger: HostLedger | null = null;
+  let method: Awaited<ReturnType<typeof getPayoutMethod>> = { row: null, available: false };
+  if (hostId) {
+    try {
+      const db = createSupabaseAdminClient() as any;
+      [ledger, method] = await Promise.all([getHostLedger(db, hostId), getPayoutMethod(db, hostId)]);
+    } catch (error) {
+      console.error("[host/earnings] could not load the ledger", error);
+    }
+  }
+  const totals = ledger?.totals ?? { earned: 0, paid_out: 0, in_progress: 0, ready: 0, on_hold: 0, upcoming: 0 };
+  const waiting = totals.ready + totals.in_progress + totals.on_hold;
+
   return (
     <div className="space-y-6">
       <HostPageHeader
         eyebrow="Earnings"
-        title="Payouts overview"
-        description="What you have earned, what is pending and how it trends month to month."
+        title="Earnings and payouts"
+        description="What your cars have earned, what has been paid to you and what is on its way."
       />
 
-      <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3">
-        <HostStatTile label="Total earned" value={formatCurrency(25700)} icon={WalletCards} tone="green" />
-        <HostStatTile label="Pending" value={formatCurrency(7600)} icon={Clock3} tone="amber" />
-        <HostStatTile label="Completed trips" value="48" icon={CheckCircle2} tone="blue" className="col-span-2 md:col-span-1" />
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-4">
+        <HostStatTile label="Total earned" value={formatCurrency(totals.earned)} icon={WalletCards} tone="blue" />
+        <HostStatTile label="Paid to you" value={formatCurrency(totals.paid_out)} icon={CheckCircle2} tone="green" />
+        <HostStatTile label="Waiting to be paid" value={formatCurrency(waiting)} hint="Trips that have ended" icon={Clock3} tone="amber" />
+        <HostStatTile label="Upcoming trips" value={formatCurrency(totals.upcoming)} hint="Paid after the trip" icon={CalendarClock} tone="navy" />
       </div>
+
+      <PayoutMethodCard initial={payoutMethodDto(method.row)} available={method.available} />
 
       <Card>
         <CardHeader>
-          <CardTitle>Revenue trend</CardTitle>
+          <CardTitle>Earnings, last 6 months</CardTitle>
         </CardHeader>
         <CardContent>
-          <EarningsChart data={earningsSeries} />
+          <EarningsChart data={ledger ? monthlySeries(ledger) : []} />
         </CardContent>
       </Card>
 
       <Card>
         <CardHeader>
-          <CardTitle>Payout history</CardTitle>
+          <CardTitle>Payments to you</CardTitle>
         </CardHeader>
         <CardContent>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Month</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead className="text-right">Amount</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {payouts.map((payout) => (
-                <TableRow key={payout.month}>
-                  <TableCell>{payout.month}</TableCell>
-                  <TableCell>
-                    <span
-                      className={`rounded-full px-2 py-1 text-xs font-semibold ${
-                        payout.status === "paid"
-                          ? "bg-emerald-50 text-emerald-700"
-                          : "bg-amber-50 text-amber-700"
-                      }`}
-                    >
-                      {payout.status}
-                    </span>
-                  </TableCell>
-                  <TableCell className="text-right font-semibold">
-                    {formatCurrency(payout.amount)}
-                  </TableCell>
+          {ledger && ledger.payouts.length > 0 ? (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Date</TableHead>
+                  <TableHead>Sent to</TableHead>
+                  <TableHead>Reference</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead className="text-right">Amount</TableHead>
                 </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+              </TableHeader>
+              <TableBody>
+                {ledger.payouts.map((payout) => (
+                  <TableRow key={payout.id}>
+                    <TableCell>{day(payout.paid_at ?? payout.created_at)}</TableCell>
+                    <TableCell>
+                      {payout.provider_name} {payout.account_number_masked}
+                    </TableCell>
+                    <TableCell className="font-mono text-xs">{payout.reference}</TableCell>
+                    <TableCell>
+                      <span
+                        className={`rounded-full px-2 py-1 text-xs font-semibold ${
+                          payout.status === "paid"
+                            ? "bg-emerald-50 text-emerald-700"
+                            : payout.status === "processing"
+                              ? "bg-sky-50 text-brand"
+                              : "bg-rose-50 text-rose-700"
+                        }`}
+                      >
+                        {payout.status === "paid" ? "Paid" : payout.status === "processing" ? "Being sent" : payout.status === "reversed" ? "Returned" : "Did not go through"}
+                      </span>
+                    </TableCell>
+                    <TableCell className="text-right font-semibold">{formatCurrency(payout.amount)}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          ) : (
+            <p className="text-sm text-slate-600">No payments yet. Your first payout is sent after your first trip ends.</p>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Trip by trip</CardTitle>
+        </CardHeader>
+        <CardContent>
+          {ledger && ledger.lines.length > 0 ? (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Car</TableHead>
+                  <TableHead>Trip</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead className="text-right">You earn</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {ledger.lines.slice(0, 100).map((line) => (
+                  <TableRow key={line.booking_id}>
+                    <TableCell className="font-medium">{line.car_title}</TableCell>
+                    <TableCell>
+                      {day(line.start_date)} to {day(line.end_date)}
+                    </TableCell>
+                    <TableCell>
+                      <span className={`rounded-full px-2 py-1 text-xs font-semibold ${STATE_LABEL[line.state].className}`}>{STATE_LABEL[line.state].label}</span>
+                    </TableCell>
+                    <TableCell className="text-right font-semibold">{formatCurrency(line.amount)}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          ) : (
+            <p className="text-sm text-slate-600">Paid bookings on your cars will be listed here.</p>
+          )}
+          <p className="mt-4 text-xs text-slate-500">
+            You earn the rental price and any delivery, insurance or outside-region charge you set. The Hayame service fee and the refundable deposit are not part of your earnings.
+          </p>
         </CardContent>
       </Card>
     </div>

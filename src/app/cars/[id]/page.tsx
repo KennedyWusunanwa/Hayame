@@ -3,6 +3,7 @@
 // - Open /api/cars/<uuid>, must return 200 JSON
 // - If invalid uuid, must show Car not found
 
+import { paymentFeePercent } from "@/lib/bookings/service-fee";
 import { cache } from "react";
 import Image from "next/image";
 import Link from "next/link";
@@ -423,6 +424,7 @@ export default async function CarDetailPage({ params }: PageProps) {
                 carId={car.id}
                 dailyPrice={car.daily_price}
                 platformFeePercent={platformFeePercent}
+                paymentFeePercent={paymentFeePercent()}
                 instantBook={car.instant_book}
                 deliveryAvailable={car.delivery_available}
                 allowOneDayBooking={car.allow_one_day_booking}

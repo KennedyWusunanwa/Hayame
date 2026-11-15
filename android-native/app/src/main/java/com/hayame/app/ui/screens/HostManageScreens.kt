@@ -1223,7 +1223,7 @@ private fun HostRejectDialog(booking: BookingDto, onDismiss: () -> Unit, onConfi
 // MARK: Earnings -----------------------------------------------------------------------------------
 
 @Composable
-fun HostEarningsScreen(viewModel: AppViewModel, onBack: () -> Unit) {
+fun HostEarningsScreen(viewModel: AppViewModel, onBack: () -> Unit, onOpenPayoutDetails: () -> Unit = {}) {
     CoachTour(
         id = "hostEarnings",
         steps = listOf(
@@ -1235,8 +1235,15 @@ fun HostEarningsScreen(viewModel: AppViewModel, onBack: () -> Unit) {
     val me by viewModel.me.collectAsState()
     val currentUserId = me?.user?.id.orEmpty()
     val colors = LocalHayameColors.current
+    val payoutsState by viewModel.hostPayouts.collectAsState()
+    // The server's figures, once it has answered with payouts switched on. Until then (and
+    // whenever that call fails) the screen keeps the figures it works out from the bookings.
+    val payoutSummary = payoutsState.summary?.takeIf { it.available }
 
-    LaunchedEffect(Unit) { viewModel.loadBookings() }
+    LaunchedEffect(Unit) {
+        viewModel.loadBookings()
+        viewModel.loadHostPayouts()
+    }
 
     val hostBookings = (bookingsState as? UiState.Success<List<BookingDto>>)
         ?.data
@@ -1257,6 +1264,7 @@ fun HostEarningsScreen(viewModel: AppViewModel, onBack: () -> Unit) {
     val isLoading = bookingsState is UiState.Loading || bookingsState is UiState.Idle
     val subtitle = when {
         isLoading -> "Adding up your payouts..."
+        payoutSummary != null && payoutSummary.totals.earned > 0.0 -> "${hostCedis(payoutSummary.totals.earned)} earned so far"
         earningBookings.isEmpty() -> "Payouts appear here once guests book your cars."
         else -> "${hostCurrency(totalEarned)} across ${earningBookings.size} booking${if (earningBookings.size == 1) "" else "s"}"
     }
@@ -1264,7 +1272,10 @@ fun HostEarningsScreen(viewModel: AppViewModel, onBack: () -> Unit) {
 
     Scaffold(containerColor = colors.pageBackground) { inner ->
         HayameRefreshBox(
-            onRefresh = { viewModel.loadBookings() },
+            onRefresh = {
+                viewModel.loadBookings()
+                viewModel.loadHostPayouts()
+            },
             modifier = Modifier.fillMaxSize(),
             indicatorTopPadding = inner.calculateTopPadding(),
         ) {
@@ -1278,6 +1289,15 @@ fun HostEarningsScreen(viewModel: AppViewModel, onBack: () -> Unit) {
                 item(key = "earnings-header") {
                     Spacer(modifier = Modifier.height(16.dp))
                     StaggeredAppear(index = 0) { HostPageHeader(title = "Earnings", subtitle = subtitle) }
+                }
+                item(key = "earnings-payout-method") {
+                    StaggeredAppear(index = 1) {
+                        when {
+                            payoutSummary != null -> HostPayoutMethodCard(method = payoutSummary.method, onEdit = onOpenPayoutDetails)
+                            !payoutsState.settled -> HayameShimmerBlock(modifier = Modifier.fillMaxWidth().height(112.dp), cornerRadius = 22.dp)
+                            else -> PayoutNoteCard(PayoutUnavailableNote)
+                        }
+                    }
                 }
                 when (val state = bookingsState) {
                     UiState.Loading, UiState.Idle -> {
@@ -1306,31 +1326,80 @@ fun HostEarningsScreen(viewModel: AppViewModel, onBack: () -> Unit) {
                     }
                     UiState.Empty, is UiState.Success -> {
                         item(key = "earnings-tiles") {
-                            StaggeredAppear(index = 1) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    HostStatTileFlat("Total earned", totalEarned, Icons.Outlined.AccountBalanceWallet, colors.brandBlue, Modifier.weight(1f))
-                                    HostStatTileFlat("This month", thisMonth, Icons.Outlined.TrendingUp, colors.success, Modifier.weight(1f).coachTarget("hostEarnings.month"))
-                                    HostStatTileFlat("Pending", pendingPayout, Icons.Outlined.HourglassEmpty, colors.warning, Modifier.weight(1f))
+                            StaggeredAppear(index = 2) {
+                                if (payoutSummary != null) {
+                                    // Real figures from the server, in two rows of two.
+                                    val totals = payoutSummary.totals
+                                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                            HostCedisTile("Total earned", totals.earned, Icons.Outlined.AccountBalanceWallet, colors.brandBlue, Modifier.weight(1f))
+                                            HostCedisTile("Paid to you", totals.paidOut, Icons.Outlined.CheckCircle, colors.success, Modifier.weight(1f))
+                                        }
+                                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                            HostCedisTile("Waiting to be paid", totals.waiting, Icons.Outlined.HourglassEmpty, colors.warning, Modifier.weight(1f))
+                                            HostCedisTile("Upcoming trips", totals.upcoming, Icons.Outlined.EventAvailable, colors.brandNavy, Modifier.weight(1f))
+                                        }
+                                    }
+                                } else {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        HostStatTileFlat("Total earned", totalEarned, Icons.Outlined.AccountBalanceWallet, colors.brandBlue, Modifier.weight(1f))
+                                        HostStatTileFlat("This month", thisMonth, Icons.Outlined.TrendingUp, colors.success, Modifier.weight(1f).coachTarget("hostEarnings.month"))
+                                        HostStatTileFlat("Pending", pendingPayout, Icons.Outlined.HourglassEmpty, colors.warning, Modifier.weight(1f))
+                                    }
                                 }
                             }
                         }
                         item(key = "earnings-chart") {
-                            StaggeredAppear(index = 2, modifier = Modifier.coachTarget("hostEarnings.trend")) { HostRevenueChart(series = monthlySeries) }
+                            StaggeredAppear(index = 3, modifier = Modifier.coachTarget("hostEarnings.trend")) { HostRevenueChart(series = monthlySeries) }
                         }
                         item(key = "earnings-summary") {
-                            StaggeredAppear(index = 3) {
+                            StaggeredAppear(index = 4) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    HostStatTileFlat("Completed trips", completedTrips, Icons.Outlined.CheckCircle, colors.brandNavy, Modifier.weight(1f)) { "$it" }
-                                    HostStatTileFlat("Months paid", paidMonths, Icons.Outlined.ReceiptLong, colors.brandBlue, Modifier.weight(1f)) { "$it" }
+                                    if (payoutSummary != null) {
+                                        // Goes with the chart above: bookings made this month.
+                                        HostStatTileFlat("Booked this month", thisMonth, Icons.Outlined.TrendingUp, colors.success, Modifier.weight(1f).coachTarget("hostEarnings.month"))
+                                        HostStatTileFlat("Completed trips", completedTrips, Icons.Outlined.CheckCircle, colors.brandNavy, Modifier.weight(1f)) { "$it" }
+                                    } else {
+                                        HostStatTileFlat("Completed trips", completedTrips, Icons.Outlined.CheckCircle, colors.brandNavy, Modifier.weight(1f)) { "$it" }
+                                        HostStatTileFlat("Months paid", paidMonths, Icons.Outlined.ReceiptLong, colors.brandBlue, Modifier.weight(1f)) { "$it" }
+                                    }
                                 }
                             }
                         }
                         item(key = "earnings-history-title") {
-                            StaggeredAppear(index = 4) {
-                                Text("Payout history", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = colors.brandNavy, modifier = Modifier.padding(top = 6.dp))
+                            StaggeredAppear(index = 5) {
+                                Text(
+                                    if (payoutSummary != null) "Payments to you" else "Payout history",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = colors.brandNavy,
+                                    modifier = Modifier.padding(top = 6.dp),
+                                )
                             }
                         }
-                        if (monthlySeries.all { it.amount == 0 }) {
+                        if (payoutSummary != null) {
+                            val transfers = payoutSummary.payouts
+                            val trips = payoutSummary.lines
+                            if (transfers.isEmpty()) {
+                                item(key = "earnings-transfers-empty") {
+                                    StaggeredAppear(index = 6) {
+                                        HostEmptyState(Icons.Outlined.ReceiptLong, "No payments yet", "Each payment we send to your payout account shows here.")
+                                    }
+                                }
+                            } else {
+                                items(count = transfers.size, key = { "earnings-transfer-$it" }) { index ->
+                                    StaggeredAppear(index = index + 6) { HostPayoutTransferRow(transfers[index]) }
+                                }
+                            }
+                            if (trips.isNotEmpty()) {
+                                item(key = "earnings-trips-title") {
+                                    Text("Your trips", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = colors.brandNavy, modifier = Modifier.padding(top = 6.dp))
+                                }
+                                items(count = trips.size, key = { "earnings-trip-$it" }) { index ->
+                                    HostPayoutLineRow(trips[index])
+                                }
+                            }
+                        } else if (monthlySeries.all { it.amount == 0 }) {
                             item(key = "earnings-empty") {
                                 StaggeredAppear(index = 5) {
                                     HostEmptyState(Icons.Outlined.ReceiptLong, "No payouts yet", "Confirmed and completed bookings turn into payouts here, month by month.")
@@ -1458,4 +1527,166 @@ private fun HostPayoutRow(bucket: HostMonthlyBucket) {
         }
         HorizontalDivider(color = colors.border)
     }
+}
+
+// MARK: Payouts from the server --------------------------------------------------------------------
+
+/** Ghana cedis, with pesewas only when there are any: GH₵1,250 or GH₵1,250.50. */
+private fun hostCedis(amount: Double, forcePesewas: Boolean = false): String {
+    val rounded = Math.round(amount * 100.0) / 100.0
+    val digits = if (forcePesewas || rounded != Math.floor(rounded)) 2 else 0
+    val format = NumberFormat.getNumberInstance(Locale.US).apply {
+        minimumFractionDigits = digits
+        maximumFractionDigits = digits
+    }
+    return "GH₵" + format.format(rounded)
+}
+
+/** A money tile for an amount that may carry pesewas; counts up like the other tiles. */
+@Composable
+private fun HostCedisTile(title: String, amount: Double, icon: ImageVector, tint: Color, modifier: Modifier = Modifier) {
+    val pesewas = Math.round(amount * 100.0).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
+    val showPesewas = pesewas % 100 != 0
+    HostStatTileFlat(title, pesewas, icon, tint, modifier) { shown ->
+        // Whole cedis while counting up unless the final figure has pesewas.
+        if (showPesewas) hostCedis(shown / 100.0, forcePesewas = true) else hostCedis((shown / 100).toDouble())
+    }
+}
+
+/** Where the host is paid: the saved account with "Change", or a prompt to add one. */
+@Composable
+private fun HostPayoutMethodCard(method: com.hayame.app.core.network.PayoutMethod?, onEdit: () -> Unit) {
+    val colors = LocalHayameColors.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
+            .background(colors.cardBackground)
+            .border(1.dp, colors.border, RoundedCornerShape(22.dp))
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.size(40.dp).background(colors.brandBlue.copy(alpha = 0.12f), RoundedCornerShape(12.dp))) {
+                Icon(
+                    if (method?.method == com.hayame.app.core.network.PayoutMethodMobileMoney) Icons.Outlined.PhoneIphone else Icons.Outlined.AccountBalance,
+                    contentDescription = null,
+                    tint = colors.brandBlue,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            Text("Where you get paid", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = colors.brandNavy, modifier = Modifier.weight(1f))
+            if (method != null) {
+                TextButton(onClick = onEdit) { Text("Change", color = colors.brandBlue, fontWeight = FontWeight.Bold) }
+            }
+        }
+        if (method != null) {
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    method.providerName.ifBlank { if (method.method == com.hayame.app.core.network.PayoutMethodBank) "Bank account" else "Mobile money" },
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.brandNavy,
+                )
+                if (method.accountNumberMasked.isNotBlank()) {
+                    Text(method.accountNumberMasked, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = colors.brandNavy)
+                }
+                if (method.accountName.isNotBlank()) {
+                    Text(method.accountName, style = MaterialTheme.typography.bodyMedium, color = colors.mutedText)
+                }
+            }
+            if (method.nameVerified) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(Icons.Outlined.CheckCircle, contentDescription = null, tint = colors.success, modifier = Modifier.size(15.dp))
+                    Text("Name confirmed", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = colors.success)
+                }
+            }
+        } else {
+            Text(
+                "Add a mobile money number or bank account so we can send you your earnings.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.mutedText,
+            )
+            HostFlatButton(text = "Add payout details", modifier = Modifier.fillMaxWidth(), onClick = onEdit)
+        }
+    }
+}
+
+/** One line of the two server lists: what it is on the left, the amount and a status pill on the right. */
+@Composable
+private fun HostPayoutMoneyRow(icon: ImageVector, tint: Color, title: String, subtitle: String, amount: Double, badge: String) {
+    val colors = LocalHayameColors.current
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.size(40.dp).background(tint.copy(alpha = 0.12f), RoundedCornerShape(12.dp))) {
+                Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
+            }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold, color = colors.brandNavy, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (subtitle.isNotBlank()) {
+                    Text(subtitle, style = MaterialTheme.typography.bodySmall, color = colors.mutedText, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(hostCedis(amount), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = colors.brandNavy, maxLines = 1)
+                if (badge.isNotBlank()) {
+                    Surface(shape = CircleShape, color = tint.copy(alpha = 0.14f)) {
+                        Text(
+                            badge,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = tint,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        )
+                    }
+                }
+            }
+        }
+        HorizontalDivider(color = colors.border)
+    }
+}
+
+/** A transfer Hayame sent (or tried to send) to the host's payout account. */
+@Composable
+private fun HostPayoutTransferRow(transfer: com.hayame.app.core.network.PayoutTransfer) {
+    val colors = LocalHayameColors.current
+    val (label, tint) = when (transfer.status) {
+        "paid" -> "Paid" to colors.success
+        "processing" -> "Being sent" to colors.brandBlue
+        "failed" -> "Did not go through" to colors.danger
+        "reversed" -> "Returned" to colors.warning
+        else -> "" to colors.mutedText
+    }
+    HostPayoutMoneyRow(
+        icon = Icons.Outlined.ReceiptLong,
+        tint = tint,
+        title = hostDateLabel(transfer.paidAt ?: transfer.createdAt),
+        subtitle = listOfNotNull(transfer.providerName, transfer.accountNumberMasked).filter { it.isNotBlank() }.joinToString(" "),
+        amount = transfer.amount,
+        badge = label,
+    )
+}
+
+/** One trip's share of the host's money and where it stands. */
+@Composable
+private fun HostPayoutLineRow(line: com.hayame.app.core.network.PayoutLine) {
+    val colors = LocalHayameColors.current
+    val (label, tint) = when (line.state) {
+        "paid_out" -> "Paid" to colors.success
+        "in_progress" -> "Being sent" to colors.brandBlue
+        "ready" -> "Ready to pay" to colors.brandBlue
+        "on_hold" -> "On hold: dispute open" to colors.danger
+        "upcoming" -> "After the trip" to colors.mutedText
+        else -> "" to colors.mutedText
+    }
+    val dates = listOfNotNull(line.startDate, line.endDate).map { hostDateLabel(it) }.distinct().joinToString(" to ")
+    HostPayoutMoneyRow(
+        icon = Icons.Outlined.DirectionsCar,
+        tint = tint,
+        title = line.carTitle?.takeIf { it.isNotBlank() } ?: "Hayame trip",
+        subtitle = dates,
+        amount = line.amount,
+        badge = label,
+    )
 }

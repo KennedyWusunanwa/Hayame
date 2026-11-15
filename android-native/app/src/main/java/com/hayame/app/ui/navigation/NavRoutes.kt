@@ -21,6 +21,7 @@ object NavRoutes {
     const val HostAvailability = "host_availability"
     const val HostBookings = "host_bookings"
     const val HostEarnings = "host_earnings"
+    const val HostPayoutDetails = "host_payout_details"
     const val HostFavorites = "host_favorites"
     const val HostReviews = "host_reviews"
     const val Profile = "profile"

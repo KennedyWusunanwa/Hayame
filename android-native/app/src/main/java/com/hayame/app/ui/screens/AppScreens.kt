@@ -233,6 +233,7 @@ import com.hayame.app.BuildConfig
 import com.hayame.app.core.network.BookingDto
 import com.hayame.app.core.network.CarDto
 import com.hayame.app.core.network.HostApplicationRequest
+import com.hayame.app.core.network.serviceFeeFor
 import com.hayame.app.core.network.MobileMeDto
 import com.hayame.app.core.network.NotificationPreferencesDto
 import com.hayame.app.core.network.PaystackFinalizeRequest
@@ -875,6 +876,7 @@ fun HostShell(
     onOpenProtection: () -> Unit,
     onOpenCancellation: () -> Unit,
     onOpenReviews: () -> Unit,
+    onOpenPayoutDetails: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
     onEditProfile: () -> Unit = {},
     onOpenTerms: () -> Unit = {},
@@ -964,7 +966,7 @@ fun HostShell(
                         onOpenAvailability = onOpenAvailability,
                     )
                     HostMainTab.BOOKINGS -> HostBookingsScreen(viewModel = viewModel, onBack = onExitHostMode, onOpenConversation = onOpenConversation)
-                    HostMainTab.EARNINGS -> HostEarningsScreen(viewModel = viewModel, onBack = onExitHostMode)
+                    HostMainTab.EARNINGS -> HostEarningsScreen(viewModel = viewModel, onBack = onExitHostMode, onOpenPayoutDetails = onOpenPayoutDetails)
                     HostMainTab.INBOX -> MessagesScreen(
                         viewModel = viewModel,
                         onBack = onExitHostMode,
@@ -3839,6 +3841,7 @@ fun CarDetailScreen(
                     }.distinct()
                 }
                 val platformFeePercent by viewModel.platformFeePercent.collectAsState()
+                val paymentFeePercent by viewModel.paymentFeePercent.collectAsState()
                 val daysCount = remember(startDate, endDate) {
                     max(1, ChronoUnit.DAYS.between(startDate, endDate).toInt())
                 }
@@ -4101,7 +4104,8 @@ fun CarDetailScreen(
                     val isHostVerified = car.id_verified == true || car.owner?.id_verified == true
                     val isPhoneVerified = car.phone_verified == true || car.owner?.phone_verified == true
                     val isEmailVerified = car.email_verified == true || car.owner?.email_verified == true
-                    val total = subtotal + (subtotal * platformFeePercent / 100).roundToInt() + insuranceFee + deliveryFee + outsideSurcharge + depositAmount
+                    val serviceFee = serviceFeeFor(subtotal, insuranceFee + deliveryFee + outsideSurcharge + depositAmount, platformFeePercent, paymentFeePercent)
+                    val total = subtotal + serviceFee + insuranceFee + deliveryFee + outsideSurcharge + depositAmount
                     val yearLabel = (car.year ?: car.car_year)?.roundToInt()?.takeIf { it > 1900 }?.toString()
                     val ratingSummary = if (reviewsCount > 0) String.format("%.1f", ratingValue) else "New"
                     val isFavoriteCar = favoriteIds.contains(car.id)
@@ -4265,7 +4269,7 @@ fun CarDetailScreen(
                                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                     Text("Price details", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = colors.brandNavy)
                                     DetailPriceLine("GHS $pricePerDay × $daysCount day${if (daysCount == 1) "" else "s"}", subtotal)
-                                    DetailPriceLine("Service fee", (subtotal * platformFeePercent / 100).roundToInt())
+                                    DetailPriceLine("Service fee", serviceFee)
                                     DetailPriceLine("Insurance", insuranceFee)
                                     if (car.delivery_available == true) DetailPriceLine("Delivery (if chosen)", deliveryFee)
                                     if (outsideListingRegion) DetailPriceLine("Outside region surcharge", outsideSurcharge)

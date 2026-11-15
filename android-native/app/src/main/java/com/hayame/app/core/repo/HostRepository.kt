@@ -6,6 +6,13 @@ import com.hayame.app.core.network.HostApplicationRequest
 import com.hayame.app.core.network.HostStatusDto
 import com.hayame.app.core.network.AppAnnouncementsEnvelope
 import com.hayame.app.core.network.NotificationPreferencesDto
+import com.hayame.app.core.network.PayoutMethodRequest
+import com.hayame.app.core.network.PayoutMethodSaved
+import com.hayame.app.core.network.PayoutProviders
+import com.hayame.app.core.network.PayoutSummary
+import com.hayame.app.core.network.parsePayoutMethodSaved
+import com.hayame.app.core.network.parsePayoutProviders
+import com.hayame.app.core.network.parsePayoutSummary
 import com.hayame.app.core.network.NotificationPreferencesEnvelope
 import com.hayame.app.core.network.NotificationPreferencesUpdateRequest
 import com.hayame.app.core.network.PushRegisterRequest
@@ -92,5 +99,28 @@ class HostRepository(
         authedCall { auth ->
             api.markAnnouncementSeen(auth, announcementId)
         }
+    }
+
+    suspend fun payoutProviders(): PayoutProviders {
+        return parsePayoutProviders(authedCall { auth -> api.payoutProviders(auth) })
+    }
+
+    suspend fun payoutSummary(): PayoutSummary {
+        return parsePayoutSummary(authedCall { auth -> api.payoutSummary(auth) })
+    }
+
+    suspend fun savePayoutMethod(
+        method: String,
+        providerCode: String,
+        accountNumber: String,
+        accountName: String,
+    ): PayoutMethodSaved {
+        val body = PayoutMethodRequest(
+            method = method,
+            provider_code = providerCode,
+            account_number = accountNumber,
+            account_name = accountName,
+        )
+        return parsePayoutMethodSaved(authedCall { auth -> api.savePayoutMethod(auth, body) })
     }
 }

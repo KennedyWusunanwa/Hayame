@@ -1,3 +1,4 @@
+import { paymentFeePercent, serviceFeeWithPaymentCost } from "@/lib/bookings/service-fee";
 import "server-only";
 import { addMinutes, differenceInCalendarDays } from "date-fns";
 import { POST as finalizePaystackBooking } from "@/app/api/bookings/paystack/route";
@@ -147,7 +148,7 @@ export function computeCheckoutPricing(params: {
   );
   const dailyRate = Number(car.daily_price ?? 0);
   const subtotal = dailyRate * nights;
-  const platformFee = subtotal * (Math.max(platformFeePercent, 0) / 100);
+  const hayameShare = subtotal * (Math.max(platformFeePercent, 0) / 100);
   const insuranceFee = Math.max(Number(car.insurance_fee ?? 0), 0);
   const deliveryFee = String(booking.delivery_address ?? "").trim()
     ? Math.max(Number(car.delivery_fee ?? 0), 0)
@@ -163,13 +164,19 @@ export function computeCheckoutPricing(params: {
     : tripOutsideListingRegion
       ? Math.max(Number(car.outside_accra_fee ?? 0), 0)
       : 0;
-  const total =
+  const otherCharges =
     subtotal +
-    platformFee +
     insuranceFee +
     deliveryFee +
     outsideAccraSurcharge +
     depositAmount;
+  // The service fee covers Paystack's cut of the whole payment (see service-fee.ts).
+  const platformFee = serviceFeeWithPaymentCost(
+    hayameShare,
+    otherCharges,
+    paymentFeePercent(),
+  );
+  const total = otherCharges + platformFee;
   return {
     nights,
     dailyRate,

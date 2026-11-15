@@ -38,6 +38,8 @@ final class AppState: ObservableObject {
 
     @Published var renterBookings: [Booking] = []
     @Published var hostBookings: [Booking] = []
+    /// What the host has earned and been paid, and where they are paid (from the server).
+    @Published var payoutSummary: PayoutSummaryDTO?
 
     @Published var hostReviews: [Review] = []
     @Published var listingReviewsByCarID: [String: [Review]] = [:]
@@ -114,6 +116,11 @@ final class AppState: ObservableObject {
     /// between launches so the first price preview is already right.
     @Published private(set) var platformFeePercent: Double =
         UserDefaults.standard.object(forKey: "hayame.platform_fee_percent") as? Double ?? 10
+    /// The payment processor's percentage of the whole payment. The service
+    /// fee is topped up to cover it, the same way the server works it out.
+    /// 0 until a server that sends it has been reached.
+    @Published private(set) var paymentFeePercent: Double =
+        UserDefaults.standard.object(forKey: "hayame.payment_fee_percent") as? Double ?? 0
 
     private let authTokenKey = "hayame.auth_token"
     private let refreshTokenKey = "hayame.refresh_token"
@@ -341,6 +348,7 @@ final class AppState: ObservableObject {
         favoriteCarIDs = []
         renterBookings = []
         hostBookings = []
+        payoutSummary = nil
         hostReviews = []
         listingReviewsByCarID = [:]
         conversations = MockDataService.conversations
@@ -707,6 +715,7 @@ final class AppState: ObservableObject {
         favoriteCarIDs = []
         renterBookings = []
         hostBookings = []
+        payoutSummary = nil
         pendingCheckout = nil
         pendingCheckoutLoadState = .idle
         checkoutDraft = nil
@@ -769,6 +778,7 @@ final class AppState: ObservableObject {
         favoriteCarIDs = []
         renterBookings = []
         hostBookings = []
+        payoutSummary = nil
         resetRenterVerification()
         resetTermsOfService()
         hostReviews = []
@@ -819,6 +829,7 @@ final class AppState: ObservableObject {
         favoriteCarIDs = []
         renterBookings = []
         hostBookings = []
+        payoutSummary = nil
         resetRenterVerification()
         resetTermsOfService()
         hostReviews = []
@@ -2234,6 +2245,57 @@ final class AppState: ObservableObject {
     }
     #endif
 
+    // MARK: - Host payouts
+
+    /// Loads what the host has earned and been paid, and where they are paid.
+    /// Quiet on failure: the earnings screen keeps its on-device figures.
+    func refreshPayoutSummary() async {
+        #if DEBUG
+        if Self.isScreenshotMode { return }
+        #endif
+        guard isAuthenticated else { return }
+        do {
+            let envelope = try await withAuthenticatedToken { token in
+                try await api.getPayoutSummary(baseURL: apiBaseURL, token: token)
+            }
+            if let data = envelope.data { payoutSummary = data }
+        } catch {
+            // Keep whatever was loaded before.
+        }
+    }
+
+    func loadPayoutProviders() async throws -> PayoutProvidersDTO {
+        let envelope = try await withAuthenticatedToken { token in
+            try await api.getPayoutProviders(baseURL: apiBaseURL, token: token)
+        }
+        guard let data = envelope.data, !(data.banks.isEmpty && data.mobileMoney.isEmpty) else {
+            throw APIError(message: "We couldn't load the list of banks. Please try again.")
+        }
+        return data
+    }
+
+    /// Saves where the host is paid. Returns the line the server wants shown.
+    func savePayoutMethod(method: String, providerCode: String, accountNumber: String, accountName: String) async throws -> String {
+        guard isAuthenticated else {
+            throw APIError(message: "Please log in to save your payout details.", statusCode: 401)
+        }
+        let envelope = try await withAuthenticatedToken { token in
+            try await api.savePayoutMethod(
+                baseURL: apiBaseURL,
+                token: token,
+                method: method,
+                providerCode: providerCode,
+                accountNumber: accountNumber,
+                accountName: accountName
+            )
+        }
+        guard envelope.data?.method != nil else {
+            throw APIError(message: envelope.message ?? "We couldn't save your payout details. Please try again.")
+        }
+        await refreshPayoutSummary()
+        return envelope.message ?? "Saved. Your earnings will be paid here."
+    }
+
     // MARK: - Account deletion
 
     /// Sends the request to delete this account. The account is not removed at
@@ -3334,15 +3396,46 @@ final class AppState: ObservableObject {
         await syncConversations()
     }
 
-    /// Service fee for a subtotal at the current platform fee, in whole cedis
-    /// like the amount the server charges.
-    func platformFee(forSubtotal subtotal: Int) -> Int {
-        Int(Double(subtotal) * platformFeePercent / 100)
+    /// The service fee shown in a price breakdown, in whole cedis.
+    ///
+    /// Hayame keeps `platformFeePercent` of the rental. The payment processor
+    /// then takes `paymentFeePercent` of the whole payment (rental, extras,
+    /// deposit and the fee itself), so the fee is worked out backwards to
+    /// cover that: the same sum the server uses, so the total shown here is
+    /// the total charged.
+    ///
+    /// - Parameter extras: everything else in the payment apart from the
+    ///   rental and this fee: insurance, delivery, surcharge and deposit.
+    func platformFee(forSubtotal subtotal: Int, extras: Int) -> Int {
+        let share = Double(subtotal) * platformFeePercent / 100
+        let rate = paymentFeePercent / 100
+        guard rate > 0, rate < 0.5 else { return Int(share) }
+        let fee = (share + rate * Double(subtotal + max(extras, 0))) / (1 - rate)
+        return Int(fee.rounded())
     }
 
     private func applyPlatformFee(from meta: CarsMetaDTO?) {
+        // A current server sends Hayame's share and the processor's percentage
+        // separately; an older one sends a single percentage of the rental.
+        let share = meta?.service_fee_percent?.doubleValue
+        let payment = meta?.payment_fee_percent?.doubleValue
+        if let share, let payment, share.isFinite, payment.isFinite, share >= 0, share <= 100, payment >= 0, payment < 20 {
+            if platformFeePercent != share {
+                platformFeePercent = share
+                defaults.set(share, forKey: "hayame.platform_fee_percent")
+            }
+            if paymentFeePercent != payment {
+                paymentFeePercent = payment
+                defaults.set(payment, forKey: "hayame.payment_fee_percent")
+            }
+            return
+        }
         guard let value = meta?.platform_fee_percent?.doubleValue,
               value.isFinite, value >= 0, value <= 100 else { return }
+        if paymentFeePercent != 0 {
+            paymentFeePercent = 0
+            defaults.set(0.0, forKey: "hayame.payment_fee_percent")
+        }
         guard platformFeePercent != value else { return }
         platformFeePercent = value
         defaults.set(value, forKey: "hayame.platform_fee_percent")

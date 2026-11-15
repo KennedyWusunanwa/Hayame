@@ -16,6 +16,8 @@ export const PERMISSIONS = [
   "disputes.resolve",
   "bookings.refund",
   "payments.view",
+  "accounting.view",
+  "payouts.manage",
   "reviews.moderate",
   "announcements.send",
   "filters.manage",
@@ -41,6 +43,8 @@ export const PERMISSION_LABELS: Record<Permission, string> = {
   "disputes.resolve": "Update disputes",
   "bookings.refund": "Issue refunds",
   "payments.view": "See Paystack balance, payments and payouts",
+  "accounting.view": "See the accounts: what was collected, fees, and what each host is owed",
+  "payouts.manage": "Pay hosts and correct payout records",
   "reviews.moderate": "Hide or restore reviews",
   "announcements.send": "Send announcements and push messages",
   "filters.manage": "Manage car makes and models",
@@ -87,6 +91,8 @@ const ROLE_PERMISSIONS: Record<AdminRole, readonly Permission[] | "all"> = {
     "disputes.resolve",
     "bookings.refund",
     "payments.view",
+    "accounting.view",
+    "payouts.manage",
     "analytics.view",
     "audit.view",
   ],
@@ -107,7 +113,7 @@ export const ROLE_META: Record<AdminRole, { label: string; description: string }
   },
   finance: {
     label: "Finance",
-    description: "Payments, refunds, disputes and analytics. Cannot change listings, users or the team.",
+    description: "Payments, refunds, host payouts, the accounts, disputes and analytics. Cannot change listings, users or the team.",
   },
 };
 

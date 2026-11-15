@@ -30,6 +30,7 @@ struct SplashScreen: View {
             ZStack {
                 animatedBackground(size: geo.size)
                 bokehLayer(size: geo.size)
+                SplashPalms(size: geo.size, startDate: revealStart, darkMode: darkMode)
 
                 VStack(spacing: 34) {
                     ZStack {
@@ -52,11 +53,11 @@ struct SplashScreen: View {
         .onAppear {
             logSplash("view appeared")
             revealStart = Date()
-            // The loader dots join once the wordmark has been drawn.
-            withAnimation(.easeOut(duration: 0.5).delay(reduceMotion ? 0.2 : 2.9)) {
+            // The loader dots join once the logo has landed.
+            withAnimation(.easeOut(duration: 0.5).delay(reduceMotion ? 0.2 : 2.2)) {
                 appeared = true
             }
-            withAnimation(.easeInOut(duration: 2.8).repeatForever(autoreverses: true).delay(3.0)) {
+            withAnimation(.easeInOut(duration: 2.8).repeatForever(autoreverses: true).delay(2.6)) {
                 breathing = true
             }
             withAnimation(.easeInOut(duration: 8).repeatForever(autoreverses: true)) {
@@ -209,6 +210,115 @@ struct SplashScreen: View {
     }
 }
 
+// MARK: - Palms
+
+/// A palm tree: a gently curved trunk and drooping fronds. Drawn on a
+/// 1240-wide grid (see `SplashPalms`), where a frond of about 300 suits the
+/// fixed trunk width.
+private struct SplashPalmShape: Shape {
+    let base: CGPoint
+    let crown: CGPoint
+    let frond: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        // Trunk: tapered, bowed sideways.
+        let bow = CGPoint(x: (base.x + crown.x) / 2 + (crown.x - base.x) * 0.6 - 40, y: (base.y + crown.y) / 2)
+        let baseHalf: CGFloat = 34
+        let topHalf: CGFloat = 14
+        path.move(to: CGPoint(x: base.x - baseHalf, y: base.y))
+        path.addQuadCurve(to: CGPoint(x: crown.x - topHalf, y: crown.y), control: CGPoint(x: bow.x - (baseHalf + topHalf) / 2, y: bow.y))
+        path.addLine(to: CGPoint(x: crown.x + topHalf, y: crown.y))
+        path.addQuadCurve(to: CGPoint(x: base.x + baseHalf, y: base.y), control: CGPoint(x: bow.x + (baseHalf + topHalf) / 2, y: bow.y))
+        path.closeSubpath()
+
+        // Fronds: arching leaves that rise from the crown and droop at the tips.
+        let fronds: [(CGFloat, CGFloat)] = [
+            (-1.0, 0.62), (-0.86, 0.22), (-0.58, -0.22), (-0.2, -0.46),
+            (0.24, -0.44), (0.6, -0.2), (0.88, 0.24), (1.0, 0.6)
+        ]
+        for shape in fronds {
+            let tip = CGPoint(x: crown.x + shape.0 * frond, y: crown.y + shape.1 * frond)
+            let lift = min(shape.1, 0) * frond
+            let upper = CGPoint(x: crown.x + shape.0 * frond * 0.5, y: crown.y + lift * 0.6 - frond * 0.34)
+            let lower = CGPoint(x: crown.x + shape.0 * frond * 0.56, y: crown.y + lift * 0.5 - frond * 0.12)
+            path.move(to: crown)
+            path.addQuadCurve(to: tip, control: upper)
+            path.addQuadCurve(to: crown, control: lower)
+            path.closeSubpath()
+        }
+        path.addEllipse(in: CGRect(x: crown.x - 26, y: crown.y - 20, width: 52, height: 44))
+        return path
+    }
+}
+
+/// Palm trees standing in from both sides of the splash, low in the frame so
+/// the logo keeps clear space. They grow up from the ground as the splash
+/// opens, then sway. Pale and quiet in both appearances: soft white on the
+/// blue of light mode, a dim sky blue on the navy of dark mode. Reduce Motion
+/// shows them standing still.
+private struct SplashPalms: View {
+    let size: CGSize
+    let startDate: Date
+    let darkMode: Bool
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private static let grid = CGSize(width: 1240, height: 2200)
+    /// base x, crown x, crown y, frond length, sway phase, grow delay
+    private static let palms: [(CGFloat, CGFloat, CGFloat, CGFloat, Double, Double)] = [
+        (-10, 60, 1790, 230, 0.9, 0.30),
+        (150, 235, 1440, 310, 0.0, 0.10),
+        (1250, 1180, 1730, 240, 2.1, 0.40),
+        (1100, 1025, 1330, 330, 1.3, 0.20)
+    ]
+
+    private var tint: Color {
+        darkMode ? Color(red: 0.30, green: 0.70, blue: 1.0) : .white
+    }
+
+    var body: some View {
+        Group {
+            if reduceMotion {
+                palms(at: 60)
+            } else {
+                TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { context in
+                    palms(at: context.date.timeIntervalSince(startDate))
+                }
+            }
+        }
+        .frame(width: size.width, height: size.height)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private func palms(at time: TimeInterval) -> some View {
+        let grid = Self.grid
+        // Fill the width; keep the trees' feet on the bottom edge on any screen shape.
+        let scale = size.width / grid.width
+        return ZStack {
+            ForEach(Self.palms.indices, id: \.self) { index in
+                let palm = Self.palms[index]
+                let grown = reduceMotion ? 1 : easeOutCubic(min(max((time - palm.5) / 1.1, 0), 1))
+                let sway = reduceMotion ? 0 : sin(time * 1.1 + palm.4) * 1.3 * grown
+                let anchor = UnitPoint(x: palm.0 / grid.width, y: 1)
+                SplashPalmShape(base: CGPoint(x: palm.0, y: grid.height + 20), crown: CGPoint(x: palm.1, y: palm.2), frond: palm.3)
+                    .fill(tint)
+                    .rotationEffect(.degrees(sway), anchor: anchor)
+                    .scaleEffect(grown, anchor: anchor)
+            }
+        }
+        .frame(width: grid.width, height: grid.height)
+        // One flat layer, so overlapping fronds do not double up.
+        .compositingGroup()
+        .opacity(darkMode ? 0.10 : 0.13)
+        .scaleEffect(scale, anchor: .bottom)
+        .frame(width: size.width, height: size.height, alignment: .bottom)
+    }
+
+    private func easeOutCubic(_ x: Double) -> Double { 1 - pow(1 - x, 3) }
+}
+
 private struct BokehDot {
     let x: CGFloat
     let y: CGFloat
@@ -305,9 +415,12 @@ struct HayameWordmarkShape: Shape {
 
 // MARK: - Logo reveal
 
-/// Draws the wordmark with a glowing pen stroke, flashes it solid, then slides
-/// the car silhouette in over the top. Time-driven, so every launch plays the
-/// same choreography. Reduce Motion shows the finished logo immediately.
+/// The logo arriving at speed, the same move as Hayame's video ident: streaks of
+/// light race across, the word flies in from the left with the last letter
+/// leading and each piece trailing a smear, the car glides in over the top and
+/// eases to a stop, and a glint crosses the finished mark.
+/// Time-driven, so every launch plays the same choreography. Reduce Motion
+/// shows the finished logo immediately.
 struct HayameLogoReveal: View {
     let width: CGFloat
     let startDate: Date
@@ -316,15 +429,26 @@ struct HayameLogoReveal: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     // Choreography, in seconds from `startDate`.
-    private let traceStart = 0.35
-    private let traceDuration = 1.85
-    private let fillStart = 2.15
-    private let fillDuration = 0.35
-    private let carStart = 2.3
-    private let carDuration = 0.8
+    private let wordStart = 0.25
+    private let wordStagger = 0.075
+    private let wordDuration = 0.7
+    private let carStart = 0.45
+    private let carDuration = 1.35
+    private let glintStart = 1.75
+    private let glintDuration = 0.7
 
     /// Total time until the logo is fully assembled and at rest.
-    static let settleTime = 3.2
+    static let settleTime = 2.5
+
+    /// The word, cut by column in the bitmap's own 1808-wide space: H, AYA, M, E.
+    private static let wordColumns: [ClosedRange<CGFloat>] = [0...305, 305...1021, 1021...1438, 1438...1808]
+
+    /// Light streaks: height above (-) or below the logo's middle as a share of
+    /// its height, length as a share of its width, thickness in points, delay.
+    private static let streaks: [(y: CGFloat, length: CGFloat, weight: CGFloat, delay: Double)] = [
+        (-0.42, 0.5, 1.4, 0.0), (-0.16, 0.8, 2.4, 0.08), (0.1, 0.4, 1.2, 0.16), (0.32, 0.65, 1.9, 0.05),
+        (0.52, 0.45, 1.2, 0.22), (-0.6, 0.35, 1.0, 0.3), (0.7, 0.6, 1.6, 0.36)
+    ]
 
     private var height: CGFloat { width * HayameWordmarkShape.designSize.height / HayameWordmarkShape.designSize.width }
     private var scale: CGFloat { width / HayameWordmarkShape.designSize.width }
@@ -352,83 +476,93 @@ struct HayameLogoReveal: View {
             .frame(width: width, height: height)
     }
 
+    /// One piece of the logo: the whole bitmap, showing only `rect`.
+    private func piece(_ rect: CGRect) -> some View {
+        logoImage.mask(alignment: .topLeading) {
+            Rectangle()
+                .frame(width: rect.width, height: rect.height)
+                .offset(x: rect.minX, y: rect.minY)
+        }
+    }
+
+    /// A piece on its way in: `progress` 0 is far out to the left, 1 is home.
+    /// While it is moving it is stretched along its path and leaves a trail.
+    @ViewBuilder
+    private func flying(_ rect: CGRect, progress: Double, travel: CGFloat, overshoot: Bool) -> some View {
+        if progress >= 1 {
+            piece(rect)
+        } else if progress > 0 {
+            // The car glides: one long, even slow-down with no bounce at the end.
+            let eased = overshoot ? easeOutQuint(progress) : easeOutExpo(progress)
+            // How fast it is still moving, taken from the same curve so the smear dies away with the motion.
+            let speed = overshoot ? pow(1 - progress, 4) : pow(1 - progress, 1.6)
+            let x = -(1 - eased) * travel
+            // Stretch about the piece's own leading edge of travel (its right side).
+            let anchor = UnitPoint(x: rect.maxX / width, y: 0.5)
+            ZStack {
+                ForEach(1..<9, id: \.self) { index in
+                    piece(rect)
+                        .scaleEffect(x: 1 + 0.9 * speed, y: 1, anchor: anchor)
+                        .offset(x: x - CGFloat(index) * 0.045 * travel * speed)
+                        .opacity(0.2 * min(1, speed * 3) * (1 - Double(index) / 9))
+                }
+                piece(rect)
+                    .scaleEffect(x: 1 + 0.9 * speed, y: 1, anchor: anchor)
+                    .offset(x: x)
+                    .opacity(clamp01(progress * 6))
+            }
+        }
+    }
+
     @ViewBuilder
     private func animatedLogo(at time: TimeInterval) -> some View {
-        let trace = easeInOutCubic(clamp01((time - traceStart) / traceDuration))
-        let fill = easeOutCubic(clamp01((time - fillStart) / fillDuration))
-        let car = clamp01((time - carStart) / carDuration)
-        let carEase = easeOutBack(car)
-        let flash = max(0, 1 - abs((time - (fillStart + 0.1)) / 0.28))
-        let strokeWidth = HayameWordmarkShape.strokeWidth * scale
         let glowColor = darkMode ? Color(red: 0.45, green: 0.78, blue: 1.0) : Color.white
+        let glint = clamp01((time - glintStart) / glintDuration)
+        let columns = Self.wordColumns
 
         ZStack {
-            // Glow trail behind the pen.
-            HayameWordmarkShape()
-                .trim(from: 0, to: trace)
-                .stroke(glowColor.opacity(0.75), style: StrokeStyle(lineWidth: strokeWidth * 2.2, lineCap: .round, lineJoin: .round))
-                .blur(radius: 9)
-                .opacity(1 - fill)
-
-            // The pen stroke itself.
-            HayameWordmarkShape()
-                .trim(from: 0, to: trace)
-                .stroke(.white, style: StrokeStyle(lineWidth: strokeWidth, lineCap: .round, lineJoin: .round))
-                .opacity(1 - fill * 0.85)
-
-            // Finished wordmark (bitmap, lower part of the logo).
-            logoImage
-                .mask(alignment: .bottom) {
-                    Rectangle().padding(.top, carSplit)
-                }
-                .opacity(fill)
-
-            // Flash as the stroke becomes solid.
-            logoImage
-                .mask(alignment: .bottom) {
-                    Rectangle().padding(.top, carSplit)
-                }
-                .blur(radius: 8)
-                .opacity(flash * 0.9)
-
-            // Car silhouette slides in from the left with a light streak.
             ZStack {
-                ForEach(0..<3, id: \.self) { index in
-                    Capsule()
-                        .fill(Color.white.opacity(0.55))
-                        .frame(width: width * (0.34 - CGFloat(index) * 0.08), height: 2.5)
-                        .blur(radius: 1.2)
-                        .offset(
-                            x: -width * 0.22 - CGFloat(index) * 10,
-                            y: carSplit * (0.42 + CGFloat(index) * 0.18)
-                        )
+                // The word, last letter leading, each piece chasing the one ahead.
+                ForEach(columns.indices, id: \.self) { index in
+                    let column = columns[index]
+                    let start = wordStart + Double(columns.count - 1 - index) * wordStagger
+                    flying(
+                        CGRect(x: column.lowerBound * scale, y: carSplit, width: (column.upperBound - column.lowerBound) * scale, height: height - carSplit),
+                        progress: clamp01((time - start) / wordDuration),
+                        travel: width * 1.1,
+                        overshoot: false
+                    )
                 }
+                // The car comes over the top and eases to a stop.
+                flying(
+                    CGRect(x: 0, y: 0, width: width, height: carSplit),
+                    progress: clamp01((time - carStart) / carDuration),
+                    travel: width * 1.5,
+                    overshoot: true
+                )
             }
-            .frame(width: width, height: height, alignment: .topLeading)
-            .opacity(car > 0 && car < 1 ? sin(car * .pi) * 0.9 : 0)
-            .offset(x: -width * 0.5 * (1 - carEase))
+            .frame(width: width, height: height)
+            // A glint crosses the finished logo, only where it has ink.
+            .overlay {
+                LinearGradient(colors: [.clear, glowColor, .clear], startPoint: .leading, endPoint: .trailing)
+                    .frame(width: width * 0.22, height: height * 1.8)
+                    .rotationEffect(.degrees(22))
+                    .offset(x: (-0.7 + 1.4 * easeInOutCubic(glint)) * width)
+                    .blendMode(.sourceAtop)
+                    .opacity(glint > 0 && glint < 1 ? (darkMode ? 0.9 : 0.55) : 0)
+            }
+            .compositingGroup()
 
-            logoImage
-                .mask(alignment: .top) {
-                    Rectangle().padding(.bottom, height - carSplit)
-                }
-                .offset(x: -width * 0.55 * (1 - carEase))
-                .opacity(clamp01(car * 2.2))
-
-            // Pen head.
-            if trace > 0 && trace < 1 {
-                let point = HayameWordmarkShape.designPath.trimmedPath(from: 0, to: trace).currentPoint ?? .zero
-                ZStack {
-                    Circle()
-                        .fill(glowColor.opacity(0.7))
-                        .frame(width: strokeWidth * 3.2, height: strokeWidth * 3.2)
-                        .blur(radius: 6)
-                    Circle()
-                        .fill(.white)
-                        .frame(width: strokeWidth * 1.5, height: strokeWidth * 1.5)
-                        .shadow(color: .white.opacity(0.9), radius: 6)
-                }
-                .position(x: point.x * scale, y: point.y * scale)
+            // Thin lines of light that race across just ahead of the logo.
+            ForEach(Self.streaks.indices, id: \.self) { index in
+                let streak = Self.streaks[index]
+                let progress = clamp01((time - 0.05 - streak.delay) / 0.55)
+                let length = streak.length * width
+                Capsule()
+                    .fill(LinearGradient(colors: [glowColor.opacity(0), glowColor], startPoint: .leading, endPoint: .trailing))
+                    .frame(width: length, height: streak.weight)
+                    .offset(x: -(width + length) + CGFloat(easeInOutCubic(progress)) * 2 * (width + length), y: streak.y * height)
+                    .opacity(progress > 0 && progress < 1 ? 0.85 : 0)
             }
         }
         .frame(width: width, height: height)
@@ -444,10 +578,13 @@ struct HayameLogoReveal: View {
         1 - pow(1 - x, 3)
     }
 
-    private func easeOutBack(_ x: Double) -> Double {
-        let c1 = 1.25
-        let c3 = c1 + 1
-        return 1 + c3 * pow(x - 1, 3) + c1 * pow(x - 1, 2)
+    /// Normalised so it lands exactly on 1: no last-frame jump.
+    private func easeOutExpo(_ x: Double) -> Double {
+        x >= 1 ? 1 : (1 - pow(2, -10 * x)) / (1 - pow(2, -10))
+    }
+
+    private func easeOutQuint(_ x: Double) -> Double {
+        1 - pow(1 - x, 5)
     }
 }
 

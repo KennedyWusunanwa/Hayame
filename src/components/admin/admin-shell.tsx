@@ -7,6 +7,7 @@ import { Suspense, useEffect, useState, type ReactNode } from "react";
 import {
   AlertTriangle,
   BarChart3,
+  Calculator,
   Car,
   ClipboardCheck,
   Construction,
@@ -36,6 +37,7 @@ const ICONS: Record<string, LucideIcon> = {
   applications: ClipboardCheck,
   verifications: IdCard,
   payments: Wallet,
+  accounting: Calculator,
   hosts: ShieldCheck,
   vehicles: Car,
   users: Users,

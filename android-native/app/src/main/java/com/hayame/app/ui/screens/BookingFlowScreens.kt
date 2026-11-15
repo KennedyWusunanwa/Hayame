@@ -141,6 +141,7 @@ import coil.compose.AsyncImage
 import com.hayame.app.core.network.CarDto
 import com.hayame.app.core.network.PaystackFinalizeRequest
 import com.hayame.app.core.network.preferredPhone
+import com.hayame.app.core.network.serviceFeeFor
 import com.hayame.app.ui.components.ErrorBlock
 import com.hayame.app.ui.components.LoadingBlock
 import com.hayame.app.ui.navigation.NavRoutes
@@ -180,6 +181,7 @@ fun BookingScreen(
     val isAuthenticated by viewModel.isAuthenticated.collectAsState()
     val me by viewModel.me.collectAsState()
     val platformFeePercent by viewModel.platformFeePercent.collectAsState()
+    val paymentFeePercent by viewModel.paymentFeePercent.collectAsState()
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
@@ -418,9 +420,15 @@ fun BookingScreen(
             val outsideSurcharge = if (outsideListingRegion) outsideRegionFee else 0
             val nights = max(1, ChronoUnit.DAYS.between(startDate, endDate).toInt())
             val subtotal = pricePerDay * nights
-            // Service fee at the platform fee the admin set (sent with every car list).
-            // The server is authoritative; this keeps the displayed total honest.
-            val platformFee = (subtotal * platformFeePercent / 100).roundToInt()
+            // Service fee: Hayame's share plus the payment processor's cut, worked out
+            // the way the server does. The server is authoritative; this keeps the
+            // displayed total honest.
+            val platformFee = serviceFeeFor(
+                subtotal = subtotal,
+                extras = insuranceFee + deliveryFee + outsideSurcharge + depositAmount,
+                sharePercent = platformFeePercent,
+                paymentPercent = paymentFeePercent,
+            )
             val totalAmount = subtotal + platformFee + insuranceFee + deliveryFee + outsideSurcharge + depositAmount
             val locationHelperText = if (outsideListingRegion) {
                 if (outsideRegionFee > 0) "Outside listing region (+GHS $outsideRegionFee)" else "Outside listing region"

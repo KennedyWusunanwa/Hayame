@@ -206,10 +206,38 @@ data class CarsEnvelope(
 
 @Serializable
 data class CarsMetaDto(
-    /** Platform fee the server charges on top of the daily rate, as a percent. */
+    /**
+     * One percentage of the rental that approximates the service fee. Kept for
+     * app versions that only know "fee = rental x percent".
+     */
     @Serializable(with = FlexibleDoubleSerializer::class)
     val platform_fee_percent: Double? = null,
+    /** Hayame's own share of the rental, as a percent. */
+    @Serializable(with = FlexibleDoubleSerializer::class)
+    val service_fee_percent: Double? = null,
+    /** The payment processor's percentage of the whole payment, which the service fee is topped up to cover. */
+    @Serializable(with = FlexibleDoubleSerializer::class)
+    val payment_fee_percent: Double? = null,
 )
+
+/**
+ * The service fee shown in a price breakdown, in whole cedis.
+ *
+ * Hayame keeps [sharePercent] of the rental. The payment processor then takes
+ * [paymentPercent] of the whole payment (rental, extras, deposit and the fee
+ * itself), so the fee is worked out backwards to cover that: the same sum the
+ * server uses, so the total shown is the total charged.
+ *
+ * @param extras everything else in the payment apart from the rental and this
+ *   fee: insurance, delivery, surcharge and deposit.
+ */
+fun serviceFeeFor(subtotal: Int, extras: Int, sharePercent: Double, paymentPercent: Double): Int {
+    val share = subtotal * sharePercent / 100.0
+    val rate = paymentPercent / 100.0
+    if (rate <= 0.0 || rate >= 0.5) return Math.round(share).toInt()
+    val fee = (share + rate * (subtotal + extras.coerceAtLeast(0))) / (1 - rate)
+    return Math.round(fee).toInt()
+}
 
 @Serializable
 data class CarDetailEnvelope(

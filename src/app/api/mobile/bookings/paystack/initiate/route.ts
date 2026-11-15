@@ -1,3 +1,4 @@
+import { paymentFeePercent, serviceFeeWithPaymentCost } from "@/lib/bookings/service-fee";
 import { NextResponse } from "next/server";
 import { differenceInCalendarDays } from "date-fns";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -207,7 +208,8 @@ export async function POST(req: Request) {
       settings?.platform_fee_percent ??
         (Number.isFinite(envPlatformFee) ? envPlatformFee : 10),
     );
-    const platformFee = subtotal * (Math.max(platformFeePercent, 0) / 100);
+    // What Hayame keeps. The fee charged adds Paystack's cut on top, further down.
+    const hayameShare = subtotal * (Math.max(platformFeePercent, 0) / 100);
     const insuranceFee = Math.max(Number(car.insurance_fee ?? 0), 0);
     const deliveryFee = String(booking.delivery_address ?? "").trim()
       ? Math.max(Number(car.delivery_fee ?? 0), 0)
@@ -220,13 +222,20 @@ export async function POST(req: Request) {
         ? Math.max(Number(car.outside_accra_fee ?? 0), 0)
         : 0;
 
-    const total =
+    // Everything in the payment except the service fee. Paystack's percentage is
+    // charged on all of it, so the fee is topped up to cover that (see service-fee.ts).
+    const otherCharges =
       subtotal +
-      platformFee +
       insuranceFee +
       deliveryFee +
       outsideAccraSurcharge +
       depositAmount;
+    const platformFee = serviceFeeWithPaymentCost(
+      hayameShare,
+      otherCharges,
+      paymentFeePercent(),
+    );
+    const total = otherCharges + platformFee;
     const amountMinor = Math.round(total * 100);
     const reference = `hym-${booking.id.slice(0, 8)}-${Date.now()}`;
     const email = user.email ?? `${user.id}@guest.local`;

@@ -97,9 +97,9 @@ struct HayameIOSApp: App {
             .task {
                 guard showSplash else { return }
                 logSplash("root timer started")
-                // Long enough for the wordmark to be drawn and settle (see
+                // Long enough for the logo to fly in and settle (see
                 // HayameLogoReveal.settleTime), plus a beat of rest.
-                try? await Task.sleep(nanoseconds: 4_700_000_000)
+                try? await Task.sleep(nanoseconds: 3_300_000_000)
                 guard !Task.isCancelled else {
                     logSplash("root timer cancelled")
                     return
