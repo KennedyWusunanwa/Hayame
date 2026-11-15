@@ -8,7 +8,11 @@
  *   npx tsx --tsconfig <tsconfig that maps "server-only" to an empty file> scripts/send-howto-videos.ts
  *   ... scripts/send-howto-videos.ts --preview you@example.com    one copy of each email to that address
  *   ... scripts/send-howto-videos.ts --send-emails
- *   ... scripts/send-howto-videos.ts --send-push
+ *   ... scripts/send-howto-videos.ts --send-push                  only people who switched on news
+ *   ... scripts/send-howto-videos.ts --send-push --push-everyone  everyone with the app
+ *
+ * Run it with EMAIL_BASE_URL=https://www.hayamegh.com: a local .env points the links at the
+ * development machine, and the script refuses to send mail whose links are not on the live site.
  *
  * Safe to run twice: every email carries an idempotency key, and the push is refused if the
  * announcement already exists.
@@ -29,6 +33,7 @@ const PUSH = {
 
 const args = process.argv.slice(2);
 const flag = (name: string) => args.includes(name);
+const everyone = flag("--push-everyone");
 const previewTo = args.includes("--preview") ? args[args.indexOf("--preview") + 1] : null;
 
 async function main() {
@@ -70,6 +75,14 @@ async function main() {
     }
   }
 
+  // Links must point at the live site, never at a development machine.
+  const sample = buildHowToVideoEmail({ audience: "renter", fullName: null }).html;
+  const strayLinks = Array.from(sample.matchAll(/(?:href|src)="([^"]+)"/g)).map((match) => match[1])
+    .filter((url) => !/^https:\/\/(www\.)?(hayamegh\.com|youtube\.com|apps\.apple\.com)(\/|$)/.test(url) && !url.startsWith("mailto:"));
+  if (strayLinks.length && (previewTo || flag("--send-emails"))) {
+    throw new Error(`Refusing to send: the email links to ${strayLinks[0]}. Set EMAIL_BASE_URL=https://www.hayamegh.com.`);
+  }
+
   if (previewTo) {
     for (const audience of ["renter", "host"] as const) {
       const result = await sendEmailSafe({ to: previewTo, ...buildHowToVideoEmail({ audience, fullName: null }) });
@@ -104,7 +117,7 @@ async function main() {
       const { data: announcement, error } = await admin
         .from("app_announcements")
         .insert({
-          title: PUSH.title, body: PUSH.body, category: "news", delivery: "both", audience: "all", show_once: true,
+          title: PUSH.title, body: PUSH.body, category: everyone ? "system" : "news", delivery: "both", audience: "all", show_once: true,
           cta_label: PUSH.ctaLabel, cta_url: YOUTUBE_CHANNEL_URL, published_at: now, created_by: CAMPAIGN, updated_at: now,
         })
         .select("id")
@@ -113,8 +126,8 @@ async function main() {
       const result = await sendBroadcastPushNotifications({
         adminClient: admin, title: PUSH.title, body: PUSH.body,
         collapseId: `announcement:${announcement.id}`,
-        preferenceKey: "news_announcements", notificationCategory: "news_announcements",
-        data: { type: "announcement", announcementId: announcement.id, category: "news", ctaUrl: YOUTUBE_CHANNEL_URL },
+        preferenceKey: everyone ? null : "news_announcements", notificationCategory: everyone ? "admin_message" : "news_announcements",
+        data: { type: "announcement", announcementId: announcement.id, category: everyone ? "system" : "news", ctaUrl: YOUTUBE_CHANNEL_URL },
       });
       console.log("Announcement published; push:", JSON.stringify(result));
     }
