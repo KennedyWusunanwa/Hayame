@@ -2251,7 +2251,17 @@ final class AppState: ObservableObject {
     /// Quiet on failure: the earnings screen keeps its on-device figures.
     func refreshPayoutSummary() async {
         #if DEBUG
-        if Self.isScreenshotMode { return }
+        if Self.isScreenshotMode {
+            // Demo figures for screenshots and how-to videos. `-HAYAME_PAYOUT_SAVED`
+            // shows a saved payout account; without it the card asks for one.
+            let saved = ProcessInfo.processInfo.arguments.contains("-HAYAME_PAYOUT_SAVED")
+            let method = saved
+                ? #""method":{"method":"mobile_money","provider_code":"MTN","provider_name":"MTN Mobile Money","account_number_masked":"••••••4567","account_name":"Ama Owusu","name_verified":true}"#
+                : #""method":null"#
+            let json = #"{"available":true,"totals":{"earned":15805,"paid_out":6445,"in_progress":0,"ready":0,"on_hold":0,"upcoming":9360},"payouts":[{"id":"demo-1","amount":4200,"status":"paid","provider_name":"MTN Mobile Money","account_number_masked":"••••••4567","created_at":"2026-11-12T10:15:00Z","paid_at":"2026-11-12T10:15:00Z"},{"id":"demo-2","amount":2245,"status":"paid","provider_name":"MTN Mobile Money","account_number_masked":"••••••4567","created_at":"2026-11-05T09:40:00Z","paid_at":"2026-11-05T09:40:00Z"}],"# + method + "}"
+            payoutSummary = try? JSONDecoder().decode(PayoutSummaryDTO.self, from: Data(json.utf8))
+            return
+        }
         #endif
         guard isAuthenticated else { return }
         do {
@@ -2265,6 +2275,12 @@ final class AppState: ObservableObject {
     }
 
     func loadPayoutProviders() async throws -> PayoutProvidersDTO {
+        #if DEBUG
+        if Self.isScreenshotMode {
+            let json = #"{"mobile_money":[{"code":"MTN","name":"MTN Mobile Money","method":"mobile_money","recommended":true,"note":"Fast: usually arrives within minutes"},{"code":"VOD","name":"Telecel Cash (Vodafone)","method":"mobile_money","recommended":true,"note":"Fast: usually arrives within minutes"},{"code":"ATL","name":"AT Money (AirtelTigo)","method":"mobile_money","recommended":true,"note":"Fast: usually arrives within minutes"}],"banks":[{"code":"040100","name":"GCB Bank Limited","method":"bank","recommended":true,"note":"Same bank as Hayame: no transfer charge, so nothing is lost on the way"},{"code":"130100","name":"Ecobank Ghana Limited","method":"bank","recommended":false,"note":null}]}"#
+            return try JSONDecoder().decode(PayoutProvidersDTO.self, from: Data(json.utf8))
+        }
+        #endif
         let envelope = try await withAuthenticatedToken { token in
             try await api.getPayoutProviders(baseURL: apiBaseURL, token: token)
         }

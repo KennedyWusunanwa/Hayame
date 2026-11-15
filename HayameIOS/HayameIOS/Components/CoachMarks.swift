@@ -693,8 +693,14 @@ extension CoachTour {
         CoachStep(target: "hostBookings.segment", title: "Requests first", message: "New requests wait here until you approve or decline.")
     ])
 
-    static let hostEarnings = CoachTour(id: "hostEarnings", steps: [
+    /// A new id (it was "hostEarnings") so hosts who saw the old two-step tour
+    /// are also shown how payouts work. Steps whose target is not on screen
+    /// are skipped, as always.
+    static let hostEarnings = CoachTour(id: "hostEarningsPayouts", steps: [
         CoachStep(target: "hostEarnings.month", title: "This month", message: "What you've earned so far this month."),
+        CoachStep(target: "hostPayouts.earned", title: "What you earn", message: "The rental price, plus any delivery, insurance or outside-region charge you set. The service fee and the deposit are not yours."),
+        CoachStep(target: "hostPayouts.method", title: "Where you get paid", message: "Add your mobile money number or bank account here. Hayame sends your earnings to it, and emails you if it ever changes."),
+        CoachStep(target: "hostPayouts.waiting", title: "When you get paid", message: "A trip is ready to pay the day after the car comes back. We send the money and email you the reference."),
         CoachStep(target: "hostEarnings.trend", title: "Six-month trend", message: "Amber bars are trips still awaiting approval.")
     ])
 }

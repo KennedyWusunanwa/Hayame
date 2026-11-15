@@ -1,12 +1,13 @@
 import Link from "next/link";
 import Image from "next/image";
-import { ArrowRight, Mail, MapPin, ShieldCheck } from "lucide-react";
+import { ArrowRight, CirclePlay, Mail, MapPin, ShieldCheck } from "lucide-react";
 import { siteFlags } from "@/lib/site-flags";
 import { AppDownloadButtons } from "@/components/app-download-buttons";
 import {
   SUPPORT_ADDRESS,
   SUPPORT_EMAIL,
   getSupportEmailHref,
+  YOUTUBE_CHANNEL_URL,
 } from "@/lib/support";
 
 type FooterLink = { href: string; label: string };
@@ -138,6 +139,15 @@ export function Footer() {
                 <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-white/40" />
                 {SUPPORT_ADDRESS}
               </p>
+              <a
+                href={YOUTUBE_CHANNEL_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="footer-link flex items-center gap-2 !text-white/70 hover:!text-white"
+              >
+                <CirclePlay className="h-4 w-4 shrink-0 text-white/40" />
+                Watch Hayame on YouTube
+              </a>
             </div>
 
             <div className="mt-5 border-t border-white/10 pt-4">

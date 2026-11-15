@@ -5,6 +5,7 @@ import {
   ANDROID_APK_URL,
   ANDROID_PLAY_STORE_URL,
   IOS_APP_STORE_URL,
+  YOUTUBE_CHANNEL_URL,
 } from "@/lib/support";
 
 export type EmailAttachment = {
@@ -1184,6 +1185,85 @@ export function buildAdminBroadcastEmail(params: {
 
   return {
     subject: `${appName}: ${params.subject}`,
+    ...withOfficialFooter(html, text),
+  };
+}
+
+/**
+ * "Here is how to use Hayame": one short walk-through video for renters and one
+ * for hosts. The picture links to the video on the home page; the channel link
+ * is where the rest of the videos live.
+ */
+export function buildHowToVideoEmail(params: {
+  audience: "renter" | "host";
+  fullName?: string | null;
+}) {
+  const host = params.audience === "host";
+  const greetingName = firstNameOf(params.fullName);
+  const greeting = greetingName ? `Hi ${greetingName},` : "Hi there,";
+  const subject = host
+    ? "How to earn with your car on Hayame (1-minute video)"
+    : "How to rent a car on Hayame (1-minute video)";
+  const videoUrl = `${siteUrl}/#${host ? "how-to-host" : "how-to-rent"}`;
+  const otherUrl = `${siteUrl}/#${host ? "how-to-rent" : "how-to-host"}`;
+  const posterUrl = `${siteUrl}/videos/${host ? "how-to-host" : "how-to-rent"}.jpg`;
+  const intro = host
+    ? "We made a short video that shows how hosting on Hayame works, from adding your car to getting paid."
+    : "We made a short video that shows how to book a car on Hayame, from search to payment.";
+  const steps = host
+    ? [
+        "Add your car: photos, details and where it is.",
+        "Set your own daily price, your rules and a one-time security deposit if you want one.",
+        "Our team reviews the listing, then it goes live.",
+        "Approve or decline each request. Every renter is verified with a face photo and a driving licence.",
+        "Add where you want to be paid, Mobile Money or your bank. Your earnings are sent the day after each trip ends.",
+      ]
+    : [
+        "Search by region, city and date, then filter to the car you want.",
+        "Verify once with a photo of your face and your driving licence.",
+        "Pick your dates and see every charge before you pay. A security deposit, if the host asks for one, is charged once and returned after the trip.",
+        "Pay with Mobile Money, card or bank transfer.",
+        "Find your trip under My Trips and message your host any time.",
+      ];
+  const otherLine = host
+    ? "Need a car yourself? There is a video for renting too:"
+    : "Own a car that sits parked most of the week? See how it can earn for you:";
+  const otherLabel = host ? "How to rent a car" : "How to earn with your car";
+
+  const html = `
+    <div style="font-family: ${FONT_STACK}; line-height: 1.6; color: ${INK};">
+      <h2 style="margin: 0 0 16px; font-size: 20px; font-weight: 600;">${escapeHtml(host ? "How to earn with your car on Hayame" : "How to rent a car on Hayame")}</h2>
+      <p style="margin: 0 0 12px;">${greeting}</p>
+      <p style="margin: 0 0 16px;">${escapeHtml(intro)}</p>
+      <a href="${videoUrl}" style="display:block; text-decoration:none;">
+        <img src="${posterUrl}" width="536" alt="Watch the video" style="display:block; width:100%; max-width:536px; height:auto; border:0; border-radius: 12px;" />
+      </a>
+      ${ctaButton(videoUrl, "Watch the video")}
+      <p style="margin: 20px 0 8px; font-weight: 600;">The short version</p>
+      <ol style="margin: 0 0 16px; padding-left: 20px;">
+        ${steps.map((step) => `<li style="margin: 0 0 6px;">${escapeHtml(step)}</li>`).join("\n        ")}
+      </ol>
+      <p style="margin: 0 0 12px;">${escapeHtml(otherLine)} <a href="${otherUrl}" style="color:${BRAND}; font-weight:600; text-decoration:none;">${escapeHtml(otherLabel)}</a></p>
+      <p style="margin: 0 0 12px;">We are also on YouTube now, with these videos and more to come: <a href="${YOUTUBE_CHANNEL_URL}" style="color:${BRAND}; font-weight:600; text-decoration:none;">Hayame on YouTube</a></p>
+    </div>
+  `;
+  const text = `${subject}
+
+${greeting}
+
+${intro}
+
+Watch the video: ${videoUrl}
+
+The short version:
+${steps.map((step, index) => `${index + 1}. ${step}`).join("\n")}
+
+${otherLine} ${otherUrl}
+
+Hayame on YouTube: ${YOUTUBE_CHANNEL_URL}`;
+
+  return {
+    subject: `${appName}: ${subject}`,
     ...withOfficialFooter(html, text),
   };
 }

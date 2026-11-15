@@ -718,7 +718,7 @@ struct CarDetailScreen: View {
             if tripOutsideListingRegion {
                 PriceLine(label: "Outside region surcharge", value: outsideAccraSurcharge)
             }
-            PriceLine(label: "Refundable deposit", value: max(car.depositAmount, 0))
+            PriceLine(label: "Refundable deposit (one-time)", value: max(car.depositAmount, 0))
 
             Divider().overlay(HayameTheme.cardStroke)
 

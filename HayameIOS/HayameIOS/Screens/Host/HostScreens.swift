@@ -303,6 +303,14 @@ struct HostCarsScreen: View {
                 Text("This will permanently remove \(target.displayTitle) and its photos.")
             }
         }
+        #if DEBUG
+        // `-HAYAME_SHOW_LISTING_EDITOR` opens the add-a-car form, to capture it for how-to videos.
+        .onAppear {
+            if AppState.isScreenshotMode, ProcessInfo.processInfo.arguments.contains("-HAYAME_SHOW_LISTING_EDITOR") {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { showCreateEditor = true }
+            }
+        }
+        #endif
         .fullScreenCover(isPresented: $showCreateEditor, onDismiss: {
             appState.listingEditorActive = false
         }) {
@@ -599,7 +607,7 @@ struct ListingEditorScreen: View {
     @State private var pendingPickerItems: [PhotosPickerItem] = []
     @State private var pendingUploads: [PendingListingUpload] = []
     @State private var showFileImporter = false
-    @State private var currentStep: ListingEditorStep = .basicInfo
+    @State private var currentStep: ListingEditorStep = ListingEditorScreen.initialStep
     @State private var isMovingForward = true
     @State private var showInsuranceField = false
     @State private var showDepositField = false
@@ -883,6 +891,13 @@ struct ListingEditorScreen: View {
                     cancellationPolicy: car.cancellationPolicy.isEmpty ? "Moderate" : car.cancellationPolicy
                 )
             }
+            #if DEBUG
+            // Sample values for how-to captures of a later step (see `initialStep`).
+            if AppState.isScreenshotMode, ProcessInfo.processInfo.arguments.contains("-HAYAME_LISTING_STEP") {
+                draft.title = "Toyota Corolla 2020"; draft.brand = "Toyota"; draft.model = "Corolla"; draft.year = 2020
+                draft.price = 450; draft.depositAmount = 500
+            }
+            #endif
             showInsuranceField = draft.insuranceFee > 0
             showDepositField = draft.depositAmount > 0
             showOutsideRegionFeeField = draft.outsideAccraFee > 0
@@ -1149,7 +1164,7 @@ struct ListingEditorScreen: View {
 
                             if showDepositField || draft.depositAmount > 0 {
                                 CurrencyInput(
-                                    label: "Security deposit",
+                                    label: "Security deposit (one-time, not per day)",
                                     value: $draft.depositAmount,
                                     range: 0...5_000,
                                     step: 50,
@@ -1835,6 +1850,22 @@ struct ListingEditorScreen: View {
             return nil
         }
         return nil
+    }
+}
+
+extension ListingEditorScreen {
+    /// Where the form opens. Always the first step, except in debug screenshot runs, where
+    /// `-HAYAME_LISTING_STEP <1...7>` opens a later step filled with sample values, to
+    /// capture it for how-to videos.
+    fileprivate static var initialStep: ListingEditorStep {
+        #if DEBUG
+        let args = ProcessInfo.processInfo.arguments
+        if AppState.isScreenshotMode, let index = args.firstIndex(of: "-HAYAME_LISTING_STEP"), args.indices.contains(index + 1),
+           let number = Int(args[index + 1]), let step = ListingEditorStep(rawValue: number - 1) {
+            return step
+        }
+        #endif
+        return .basicInfo
     }
 }
 
@@ -3382,6 +3413,7 @@ struct HostEarningsScreen: View {
                         .hayameAppear(index: 1)
 
                     payoutMethodCard
+                        .coachMark("hostPayouts.method")
                         .hayameAppear(index: 2)
 
                     trendCard
@@ -3418,6 +3450,12 @@ struct HostEarningsScreen: View {
             withAnimation(HayameMotion.respecting(HayameMotion.gentle).delay(0.3)) {
                 revealed = true
             }
+            #if DEBUG
+            // `-HAYAME_SHOW_PAYOUT_SHEET` opens the payout form, to capture it for how-to videos.
+            if AppState.isScreenshotMode, ProcessInfo.processInfo.arguments.contains("-HAYAME_SHOW_PAYOUT_SHEET") {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { showPayoutDetails = true }
+            }
+            #endif
         }
     }
 
@@ -3540,6 +3578,7 @@ struct HostEarningsScreen: View {
                         tint: HayameTheme.brandBlue,
                         revealed: revealed
                     )
+                    .coachMark("hostPayouts.earned")
                     HostEarningTile(
                         title: "Paid to you",
                         value: HostMoney.format(Int(payouts.totals.paidOut.rounded())),
@@ -3558,6 +3597,7 @@ struct HostEarningsScreen: View {
                         tint: HayameTheme.warning,
                         revealed: revealed
                     )
+                    .coachMark("hostPayouts.waiting")
                     HostEarningTile(
                         title: "Upcoming trips",
                         value: HostMoney.format(Int(payouts.totals.upcoming.rounded())),
@@ -5530,6 +5570,14 @@ struct HostPayoutDetailsSheet: View {
         .interactiveDismissDisabled(isSaving)
         .task { await loadProviders() }
         .onAppear {
+            #if DEBUG
+            // Filled in for how-to captures, so the form shows what a host would type.
+            if AppState.isScreenshotMode, current == nil {
+                providerCode = "MTN"
+                accountNumber = "024 123 4567"
+                accountName = "Ama Owusu"
+            }
+            #endif
             if let current {
                 kind = current.method == "bank" ? "bank" : "mobile_money"
                 providerCode = current.providerCode

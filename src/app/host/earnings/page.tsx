@@ -83,6 +83,29 @@ export default async function EarningsPage() {
 
       <Card>
         <CardHeader>
+          <CardTitle>How payouts work</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <ol className="grid gap-4 text-sm text-slate-600 md:grid-cols-3">
+            {[
+              ["Tell us where to pay you", "Add your mobile money number or a bank account above. We email you if it ever changes."],
+              ["Your trip ends", "A trip is ready to pay the day after the car comes back, as long as there is no open dispute on it."],
+              ["We send your money", "You get the rental price plus any delivery, insurance or outside-region charge you set. We email you the reference, and the payment shows below."],
+            ].map(([title, body], index) => (
+              <li key={title} className="flex gap-3">
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-sky-50 text-sm font-bold text-brand">{index + 1}</span>
+                <span>
+                  <span className="block font-semibold text-[#06223a]">{title}</span>
+                  {body}
+                </span>
+              </li>
+            ))}
+          </ol>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
           <CardTitle>Earnings, last 6 months</CardTitle>
         </CardHeader>
         <CardContent>

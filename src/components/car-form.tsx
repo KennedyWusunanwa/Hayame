@@ -710,7 +710,7 @@ export function CarForm({
         </div>
         <div className="space-y-2">
           <label className="text-sm font-semibold text-gray-700">
-            Deposit amount (GHS)
+            Security deposit, one-time (GHS)
           </label>
           <Input
             type="number"
@@ -718,6 +718,9 @@ export function CarForm({
             placeholder="0"
             {...register("deposit_amount", optionalNumberField)}
           />
+          <p className="text-xs text-gray-500">
+            Charged once per booking, not per day, and returned to the renter after the trip.
+          </p>
         </div>
         <div className="space-y-2">
           <label className="text-sm font-semibold text-gray-700">

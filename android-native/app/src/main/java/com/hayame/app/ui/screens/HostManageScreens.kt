@@ -1224,10 +1224,15 @@ private fun HostRejectDialog(booking: BookingDto, onDismiss: () -> Unit, onConfi
 
 @Composable
 fun HostEarningsScreen(viewModel: AppViewModel, onBack: () -> Unit, onOpenPayoutDetails: () -> Unit = {}) {
+    // A new id (it was "hostEarnings") so hosts who saw the old two-step tour are also
+    // shown how payouts work. Steps whose target is not on screen are skipped.
     CoachTour(
-        id = "hostEarnings",
+        id = "hostEarningsPayouts",
         steps = listOf(
             CoachStep("hostEarnings.month", "This month", "What you've earned so far this month."),
+            CoachStep("hostPayouts.earned", "What you earn", "The rental price, plus any delivery, insurance or outside-region charge you set. The service fee and the deposit are not yours."),
+            CoachStep("hostPayouts.method", "Where you get paid", "Add your mobile money number or bank account here. Hayame sends your earnings to it, and emails you if it ever changes."),
+            CoachStep("hostPayouts.waiting", "When you get paid", "A trip is ready to pay the day after the car comes back. We send the money and email you the reference."),
             CoachStep("hostEarnings.trend", "Six-month trend", "Amber bars are trips still awaiting approval."),
         ),
     )
@@ -1291,7 +1296,7 @@ fun HostEarningsScreen(viewModel: AppViewModel, onBack: () -> Unit, onOpenPayout
                     StaggeredAppear(index = 0) { HostPageHeader(title = "Earnings", subtitle = subtitle) }
                 }
                 item(key = "earnings-payout-method") {
-                    StaggeredAppear(index = 1) {
+                    StaggeredAppear(index = 1, modifier = Modifier.coachTarget("hostPayouts.method")) {
                         when {
                             payoutSummary != null -> HostPayoutMethodCard(method = payoutSummary.method, onEdit = onOpenPayoutDetails)
                             !payoutsState.settled -> HayameShimmerBlock(modifier = Modifier.fillMaxWidth().height(112.dp), cornerRadius = 22.dp)
@@ -1332,11 +1337,11 @@ fun HostEarningsScreen(viewModel: AppViewModel, onBack: () -> Unit, onOpenPayout
                                     val totals = payoutSummary.totals
                                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                            HostCedisTile("Total earned", totals.earned, Icons.Outlined.AccountBalanceWallet, colors.brandBlue, Modifier.weight(1f))
+                                            HostCedisTile("Total earned", totals.earned, Icons.Outlined.AccountBalanceWallet, colors.brandBlue, Modifier.weight(1f).coachTarget("hostPayouts.earned"))
                                             HostCedisTile("Paid to you", totals.paidOut, Icons.Outlined.CheckCircle, colors.success, Modifier.weight(1f))
                                         }
                                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                            HostCedisTile("Waiting to be paid", totals.waiting, Icons.Outlined.HourglassEmpty, colors.warning, Modifier.weight(1f))
+                                            HostCedisTile("Waiting to be paid", totals.waiting, Icons.Outlined.HourglassEmpty, colors.warning, Modifier.weight(1f).coachTarget("hostPayouts.waiting"))
                                             HostCedisTile("Upcoming trips", totals.upcoming, Icons.Outlined.EventAvailable, colors.brandNavy, Modifier.weight(1f))
                                         }
                                     }
