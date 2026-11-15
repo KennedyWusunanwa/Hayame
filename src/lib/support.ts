@@ -3,6 +3,10 @@ export const SUPPORT_EMAIL =
 export const SUPPORT_ADDRESS =
   process.env.NEXT_PUBLIC_SUPPORT_ADDRESS?.trim() ||
   "Accra Digital Centre, Ring Road West";
+/** Hayame's YouTube channel (how-to videos and news). */
+export const YOUTUBE_CHANNEL_URL =
+  process.env.NEXT_PUBLIC_YOUTUBE_URL?.trim() ||
+  "https://www.youtube.com/channel/UCTVQIFG7luHCJINREQTYzjg";
 export const IOS_APP_STORE_URL =
   process.env.NEXT_PUBLIC_IOS_APP_STORE_URL?.trim() ||
   "https://apps.apple.com/gh/app/hayame/id6760410961";

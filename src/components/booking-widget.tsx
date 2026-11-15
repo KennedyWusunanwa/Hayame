@@ -672,7 +672,7 @@ export function BookingWidget({
             muted={!tripOutsideListingRegion}
           />
         ) : null}
-        <PriceRow label="Deposit" value={formatCurrency(depositAmountValue)} />
+        <PriceRow label="Refundable deposit (one-time)" value={formatCurrency(depositAmountValue)} />
         <div className="flex items-center justify-between border-t border-border pt-2 text-sm font-semibold text-foreground">
           <span>Total charged now</span>
           <span className="text-base">{formatCurrency(total)}</span>

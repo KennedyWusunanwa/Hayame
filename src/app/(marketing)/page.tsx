@@ -2,6 +2,7 @@ import { FeaturedCars } from "@/components/marketing/featured-cars";
 import { Hero } from "@/components/marketing/hero";
 import { HeroSearchBar } from "@/components/marketing/search-bar";
 import { HowItWorks } from "@/components/marketing/how-it-works";
+import { HowToVideos } from "@/components/marketing/how-to-videos";
 import { HomeMetrics } from "@/components/marketing/home-metrics";
 import { MobileAppRedirect } from "@/components/marketing/mobile-app-redirect";
 import { TrustStrip } from "@/components/marketing/trust-strip";
@@ -26,6 +27,7 @@ export default function MarketingHome() {
       <HowItWorks />
       <WhyChoose />
       <MobileAppPromo />
+      <HowToVideos />
     </div>
   );
 }

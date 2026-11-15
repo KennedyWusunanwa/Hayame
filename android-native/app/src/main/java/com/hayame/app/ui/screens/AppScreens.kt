@@ -4273,7 +4273,7 @@ fun CarDetailScreen(
                                     DetailPriceLine("Insurance", insuranceFee)
                                     if (car.delivery_available == true) DetailPriceLine("Delivery (if chosen)", deliveryFee)
                                     if (outsideListingRegion) DetailPriceLine("Outside region surcharge", outsideSurcharge)
-                                    DetailPriceLine("Refundable deposit", depositAmount)
+                                    DetailPriceLine("Refundable deposit (one-time)", depositAmount)
                                     HorizontalDivider(color = colors.border)
                                     Row(verticalAlignment = Alignment.Bottom) {
                                         Text("Estimated total", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold, color = colors.brandNavy)
@@ -6632,7 +6632,7 @@ fun HostCarEditorScreen(
                                         OutlinedTextField(
                                             value = depositAmount,
                                             onValueChange = { depositAmount = it.filter(Char::isDigit) },
-                                            label = { Text("Security deposit") },
+                                            label = { Text("Security deposit (one-time, not per day)") },
                                             modifier = Modifier.fillMaxWidth(),
                                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                             shape = RoundedCornerShape(16.dp),
