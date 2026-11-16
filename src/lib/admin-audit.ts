@@ -35,7 +35,8 @@ export async function getRequestMeta() {
 }
 
 /**
- * Writes the audit row and, for important/critical actions, emails every admin.
+ * Writes the audit row and, for critical actions only (money, security, deletions), emails
+ * every admin. Everything else is in the audit log, without an email.
  * Never throws: a logging or mail failure must not undo the action itself.
  */
 export async function logAdminAction(input: LogAdminActionInput) {
@@ -75,7 +76,7 @@ export async function logAdminAction(input: LogAdminActionInput) {
     }
     if (error) console.error("[admin-audit] insert failed", error.message);
 
-    if (severity === "info" || input.silent) return;
+    if (severity !== "critical" || input.silent) return;
     const to = await getAdminAlertRecipients();
     if (to.length === 0) return;
     const template = buildAdminActivityEmail({

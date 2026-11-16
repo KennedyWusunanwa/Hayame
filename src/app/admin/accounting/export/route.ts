@@ -23,6 +23,11 @@ function csv(rows: Array<Array<string | number | null | undefined>>) {
 
 /** The accounts as a spreadsheet: every paid booking, or every payout. */
 export async function GET(req: Request) {
+  // A browser or framework fetching the link ahead of time is not an export.
+  const purpose = `${req.headers.get("purpose") ?? ""} ${req.headers.get("sec-purpose") ?? ""}`.toLowerCase();
+  if (purpose.includes("prefetch") || req.headers.has("next-router-prefetch")) {
+    return new NextResponse(null, { status: 204 });
+  }
   const guard = await requireAdminApi("accounting.view");
   if (!guard) return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
   const type = new URL(req.url).searchParams.get("type") === "payouts" ? "payouts" : "bookings";
