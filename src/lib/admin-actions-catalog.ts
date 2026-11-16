@@ -1,11 +1,12 @@
 // Human labels and severity for every audited admin action. Severity decides
-// the email: "important" and "critical" go to every admin, "info" is log-only.
+// the email: only "critical" (money, security, deletions) goes to every admin.
+// "important" is highlighted in the audit log; "info" is plain log.
 export type AdminSeverity = "info" | "important" | "critical";
 
 export const ACTION_CATALOG: Record<string, { label: string; severity: AdminSeverity }> = {
   "admin.login": { label: "Signed in", severity: "info" },
   "admin.login_failed": { label: "Failed sign-in", severity: "info" },
-  "admin.login_blocked": { label: "Sign-in blocked (too many tries)", severity: "important" },
+  "admin.login_blocked": { label: "Sign-in blocked (too many tries)", severity: "critical" },
   "admin.logout": { label: "Signed out", severity: "info" },
   "admin.account_locked": { label: "Admin account locked", severity: "critical" },
   "admin.password_changed": { label: "Changed own password", severity: "important" },

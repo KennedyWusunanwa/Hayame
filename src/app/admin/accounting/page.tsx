@@ -292,8 +292,9 @@ export default async function AccountingPage({ searchParams }: { searchParams: P
         description="Every cedi collected, what Hayame keeps, what Paystack takes, and what each host is owed and has been paid."
         actions={
           <>
-            <Link href="/admin/accounting/export?type=bookings" className={secondaryButtonClass}>Download bookings (CSV)</Link>
-            <Link href="/admin/accounting/export?type=payouts" className={secondaryButtonClass}>Download payouts (CSV)</Link>
+            {/* Plain links, not <Link>: Next.js fetches a <Link> ahead of time, which ran the export (and its alert) just by opening this page. */}
+            <a href="/admin/accounting/export?type=bookings" download className={secondaryButtonClass}>Download bookings (CSV)</a>
+            <a href="/admin/accounting/export?type=payouts" download className={secondaryButtonClass}>Download payouts (CSV)</a>
           </>
         }
       />
