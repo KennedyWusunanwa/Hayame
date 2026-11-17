@@ -4,8 +4,9 @@ import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import {
   ANDROID_APK_URL,
   ANDROID_PLAY_STORE_URL,
+  HOW_TO_VIDEOS,
   IOS_APP_STORE_URL,
-  YOUTUBE_CHANNEL_URL,
+  YOUTUBE_VIDEOS_URL,
 } from "@/lib/support";
 
 export type EmailAttachment = {
@@ -688,6 +689,7 @@ export function buildHostApplicationDecisionEmail(params: {
   const reason = params.reason?.trim() || "No reason provided.";
 
   if (params.approved) {
+    const hostVideos = howToVideoLinks("host");
     const subject = `${appName}: You're approved to host!`;
     const html = `
     <div style="font-family: ${FONT_STACK}; line-height: 1.6; color: ${INK};">
@@ -701,6 +703,9 @@ export function buildHostApplicationDecisionEmail(params: {
         ${metaRow("Host level", "Verified host")}
       </table>
       ${ctaButton(`${siteUrl}/host/cars/new`, "List your first car")}
+      <p style="margin: 24px 0 4px; font-weight: 600;">New to hosting? Watch how it works</p>
+      <p style="margin: 0 0 4px;">Two short videos take you from adding your car to getting paid.</p>
+      ${hostVideos.html}
       <p style="margin: 12px 0 0; font-size: 13px;">
         <a href="${siteUrl}/host" style="color:${BRAND}; text-decoration:none; font-weight:600;">Host dashboard</a>
         <span style="color:${MUTED};">&middot;</span>
@@ -720,6 +725,10 @@ Status: Approved
 Host level: Verified host
 
 List your first car: ${siteUrl}/host/cars/new
+
+New to hosting? Watch how it works:
+${hostVideos.text}
+
 Host dashboard: ${siteUrl}/host
 Host protection: ${siteUrl}/protection`;
     return { subject, ...withOfficialFooter(html, text) };
@@ -1190,26 +1199,72 @@ export function buildAdminBroadcastEmail(params: {
 }
 
 /**
- * "Here is how to use Hayame": one short walk-through video for renters and one
- * for hosts. The picture links to the video on the home page; the channel link
- * is where the rest of the videos live.
+ * The two how-to videos for an audience (one for the app, one for the website),
+ * as a block that drops into any email.
+ */
+function howToVideoLinks(audience: "renter" | "host") {
+  const links = HOW_TO_VIDEOS[audience];
+  const verb = audience === "host" ? "Hosting" : "Booking";
+  const rows = [
+    { label: `${verb} on the app`, note: "about 1 minute", url: links.app },
+    { label: `${verb} on the website`, note: "about 1 minute", url: links.web },
+  ];
+  const html = `
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin: 4px 0 8px;">
+        ${rows
+          .map(
+            (row) => `<tr>
+          <td style="padding: 12px 0; border-top: 1px solid ${BORDER};">
+            <span style="font-weight: 600;">${escapeHtml(row.label)}</span><br />
+            <span style="font-size: 13px; color: ${MUTED};">Video, ${escapeHtml(row.note)}</span>
+          </td>
+          <td style="padding: 12px 0; border-top: 1px solid ${BORDER}; text-align: right; white-space: nowrap;">
+            <a href="${row.url}" style="display:inline-block; padding: 9px 18px; font-size: 13px; font-weight: 600; color: #ffffff; background-color: ${BRAND}; text-decoration: none; border-radius: 8px;">Watch</a>
+          </td>
+        </tr>`,
+          )
+          .join("\n        ")}
+      </table>`;
+  const text = rows.map((row) => `${row.label}: ${row.url}`).join("\n");
+  return { html, text };
+}
+
+/**
+ * How to use Hayame, with the how-to videos for the app and the website.
+ *
+ * - `welcome: true` is the greeting a new user gets once their email is confirmed.
+ * - Without it, this is the guide sent to people who already have an account.
+ * - `askToVerify` adds the request to verify their identity, for renters who
+ *   have not done it yet (nobody can book without it).
+ *
+ * Hosts get their welcome in the approval email instead (see
+ * buildHostApplicationDecisionEmail), so `welcome` is only used for renters.
  */
 export function buildHowToVideoEmail(params: {
   audience: "renter" | "host";
   fullName?: string | null;
+  welcome?: boolean;
+  askToVerify?: boolean;
 }) {
   const host = params.audience === "host";
   const greetingName = firstNameOf(params.fullName);
   const greeting = greetingName ? `Hi ${greetingName},` : "Hi there,";
-  const subject = host
-    ? "How to earn with your car on Hayame (1-minute video)"
-    : "How to rent a car on Hayame (1-minute video)";
-  const videoUrl = `${siteUrl}/#${host ? "how-to-host" : "how-to-rent"}`;
-  const otherUrl = `${siteUrl}/#${host ? "how-to-rent" : "how-to-host"}`;
-  const posterUrl = `${siteUrl}/videos/${host ? "how-to-host" : "how-to-rent"}.jpg`;
-  const intro = host
-    ? "We made a short video that shows how hosting on Hayame works, from adding your car to getting paid."
-    : "We made a short video that shows how to book a car on Hayame, from search to payment.";
+  const heading = params.welcome
+    ? `Welcome to ${appName}${greetingName ? `, ${greetingName}` : ""}`
+    : host
+      ? `How to host your car on ${appName}`
+      : `How to book a car on ${appName}`;
+  const subject = params.welcome
+    ? `Welcome to ${appName}. Here is how to book your first car`
+    : host
+      ? "How to host your car, on the app and on the website"
+      : "How to book a car, on the app and on the website";
+  const intro = params.welcome
+    ? `Thank you for joining ${appName}. You can now rent a car from verified local owners anywhere we operate in Ghana. These two short videos show you how, step by step.`
+    : host
+      ? `Thank you for hosting on ${appName}. We made two short videos that show how hosting works, from adding your car to getting paid: one for the app and one for the website.`
+      : `We made two short videos that show how to book a car on ${appName}, from search to payment: one for the app and one for the website.`;
+  const videos = howToVideoLinks(params.audience);
   const steps = host
     ? [
         "Add your car: photos, details and where it is.",
@@ -1225,42 +1280,69 @@ export function buildHowToVideoEmail(params: {
         "Pay with Mobile Money, card or bank transfer.",
         "Find your trip under My Trips and message your host any time.",
       ];
+
+  const verifyUrl = `${siteUrl}/verify`;
+  const verifyHtml = params.askToVerify
+    ? `
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin: 20px 0 4px;">
+        <tr>
+          <td style="padding: 18px 20px; background-color: #eff8ff; border: 1px solid #cfe8fb; border-radius: 12px; line-height: 1.6;">
+            <p style="margin: 0 0 6px; font-weight: 600;">One thing before you can book: verify your identity</p>
+            <p style="margin: 0 0 4px;">It takes about two minutes. We need a photo of your face and your driving licence, front and back. Our team reviews it and emails you as soon as you are approved. You only do this once.</p>
+            ${ctaButton(verifyUrl, "Verify my identity").replace("margin: 28px 0 4px;", "margin: 14px 0 2px;")}
+          </td>
+        </tr>
+      </table>`
+    : "";
+  const verifyText = params.askToVerify
+    ? `\nOne thing before you can book: verify your identity.\nIt takes about two minutes: a photo of your face and your driving licence, front and back. Our team reviews it and emails you as soon as you are approved. You only do this once.\nVerify my identity: ${verifyUrl}\n`
+    : "";
+
+  const payoutUrl = `${siteUrl}/host/earnings`;
+  const payoutHtml = host
+    ? `<p style="margin: 0 0 12px;">Have you told us where to pay you? If not, add your Mobile Money number or bank account on your <a href="${payoutUrl}" style="color:${BRAND}; font-weight:600; text-decoration:none;">Earnings page</a>, so your money is not kept waiting.</p>`
+    : "";
+  const payoutText = host
+    ? `\nHave you told us where to pay you? If not, add your Mobile Money number or bank account here: ${payoutUrl}\n`
+    : "";
+
+  const other = HOW_TO_VIDEOS[host ? "renter" : "host"];
   const otherLine = host
-    ? "Need a car yourself? There is a video for renting too:"
+    ? "Need a car yourself? Here is how renting works:"
     : "Own a car that sits parked most of the week? See how it can earn for you:";
-  const otherLabel = host ? "How to rent a car" : "How to earn with your car";
 
   const html = `
     <div style="font-family: ${FONT_STACK}; line-height: 1.6; color: ${INK};">
-      <h2 style="margin: 0 0 16px; font-size: 20px; font-weight: 600;">${escapeHtml(host ? "How to earn with your car on Hayame" : "How to rent a car on Hayame")}</h2>
+      <h2 style="margin: 0 0 16px; font-size: 20px; font-weight: 600;">${escapeHtml(heading)}</h2>
       <p style="margin: 0 0 12px;">${greeting}</p>
-      <p style="margin: 0 0 16px;">${escapeHtml(intro)}</p>
-      <a href="${videoUrl}" style="display:block; text-decoration:none;">
-        <img src="${posterUrl}" width="536" alt="Watch the video" style="display:block; width:100%; max-width:536px; height:auto; border:0; border-radius: 12px;" />
-      </a>
-      ${ctaButton(videoUrl, "Watch the video")}
+      <p style="margin: 0 0 12px;">${escapeHtml(intro)}</p>
+      ${videos.html}
+      ${verifyHtml}
       <p style="margin: 20px 0 8px; font-weight: 600;">The short version</p>
       <ol style="margin: 0 0 16px; padding-left: 20px;">
         ${steps.map((step) => `<li style="margin: 0 0 6px;">${escapeHtml(step)}</li>`).join("\n        ")}
       </ol>
-      <p style="margin: 0 0 12px;">${escapeHtml(otherLine)} <a href="${otherUrl}" style="color:${BRAND}; font-weight:600; text-decoration:none;">${escapeHtml(otherLabel)}</a></p>
-      <p style="margin: 0 0 12px;">We are also on YouTube now, with these videos and more to come: <a href="${YOUTUBE_CHANNEL_URL}" style="color:${BRAND}; font-weight:600; text-decoration:none;">Hayame on YouTube</a></p>
+      ${payoutHtml}
+      <p style="margin: 0 0 12px;">${escapeHtml(otherLine)} <a href="${other.app}" style="color:${BRAND}; font-weight:600; text-decoration:none;">on the app</a> or <a href="${other.web}" style="color:${BRAND}; font-weight:600; text-decoration:none;">on the website</a>.</p>
+      <p style="margin: 0 0 12px;">All our videos are on <a href="${YOUTUBE_VIDEOS_URL}" style="color:${BRAND}; font-weight:600; text-decoration:none;">the ${appName} YouTube channel</a>.</p>
     </div>
   `;
-  const text = `${subject}
+  const text = `${heading}
 
 ${greeting}
 
 ${intro}
 
-Watch the video: ${videoUrl}
-
+${videos.text}
+${verifyText}
 The short version:
 ${steps.map((step, index) => `${index + 1}. ${step}`).join("\n")}
+${payoutText}
+${otherLine}
+On the app: ${other.app}
+On the website: ${other.web}
 
-${otherLine} ${otherUrl}
-
-Hayame on YouTube: ${YOUTUBE_CHANNEL_URL}`;
+All our videos: ${YOUTUBE_VIDEOS_URL}`;
 
   return {
     subject: `${appName}: ${subject}`,

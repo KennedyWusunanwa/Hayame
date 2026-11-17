@@ -1,5 +1,6 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { sendWelcomeEmailOnce } from "@/lib/welcome-email";
 
 /**
  * Redeems the verification token from a Hayame verification email.
@@ -28,7 +29,7 @@ export async function GET(req: Request) {
 
   try {
     const supabase = await createClient();
-    const { error } = await supabase.auth.verifyOtp({
+    const { data, error } = await supabase.auth.verifyOtp({
       type: type === "recovery" ? "recovery" : "signup",
       token_hash: tokenHash,
     });
@@ -42,6 +43,13 @@ export async function GET(req: Request) {
         message.includes("invalid") ||
         message.includes("not found");
       return NextResponse.redirect(resultUrl(expired ? "expired" : "invalid"));
+    }
+
+    // A confirmed sign-up (not a password reset) gets the welcome email, once.
+    // It is sent after the response, so the redirect is not kept waiting on mail.
+    const userId = data?.user?.id;
+    if (type !== "recovery" && userId) {
+      after(() => sendWelcomeEmailOnce(userId));
     }
 
     return NextResponse.redirect(resultUrl("ok"));

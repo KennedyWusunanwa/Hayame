@@ -23,15 +23,9 @@ import {
   sanitizeAnnouncementUrl,
 } from "@/lib/notifications";
 import { resolveCarImage } from "@/lib/car-images";
-import {
-  sendBroadcastPushNotifications,
-  sendPushNotificationsToUsers,
-} from "@/lib/push";
-import {
-  buildListingDecisionEmail,
-  sendEmailSafe,
-  sendRefundReceiptEmails,
-} from "@/lib/email";
+import { sendBroadcastPushNotifications } from "@/lib/push";
+import { sendRefundReceiptEmails } from "@/lib/email";
+import { refreshPublicListings, reviewListing } from "@/lib/admin-listing-review";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { refundPaystack } from "@/lib/paystack";
 import { getInitials } from "@/lib/utils";
@@ -549,88 +543,13 @@ async function listingReviewAction(formData: FormData) {
     redirectToAdminPlatform();
   }
 
-  const { data: car } = await admin
-    .from("cars")
-    .select("id,title,owner_id")
-    .eq("id", carId)
-    .maybeSingle();
-
-  await admin
-    .from("cars")
-    .update({
-      approval_status: action === "approve" ? "approved" : "rejected",
-      reviewed_at: new Date().toISOString(),
-      reviewed_by: actor.email,
-      rejection_reason:
-        action === "reject" ? reason || "Rejected by admin" : null,
-    })
-    .eq("id", carId);
-
-  await logAdminAction({
-    action: action === "approve" ? "listing_approved" : "listing_rejected",
-    summary: `${actor.name} ${action === "approve" ? "approved" : "rejected"} the listing ${(car as { title?: string | null } | null)?.title ?? carId}`,
-    targetId: carId,
-    targetType: "car",
-    metadata: action === "reject" ? { reason } : null,
+  await reviewListing({
+    admin,
     actor,
+    carId,
+    action: action as "approve" | "reject",
+    reason,
   });
-
-  // Notify the host that their listing was approved / rejected (email + push).
-  const ownerId = (car as { owner_id?: string } | null)?.owner_id ?? null;
-  if (ownerId) {
-    const carTitle = (car as { title?: string | null } | null)?.title ?? null;
-    try {
-      const { data: hostAuth } = await admin.auth.admin.getUserById(ownerId);
-      const { data: hostProfile } = await admin
-        .from("profiles")
-        .select("full_name")
-        .eq("id", ownerId)
-        .maybeSingle();
-      const hostEmail = hostAuth?.user?.email ?? null;
-      const hostName =
-        (hostProfile as { full_name?: string | null } | null)?.full_name ??
-        null;
-      if (hostEmail) {
-        const email = buildListingDecisionEmail({
-          approved: action === "approve",
-          hostName,
-          carTitle,
-          carId,
-          reason: action === "reject" ? reason || "Rejected by admin" : null,
-        });
-        await sendEmailSafe({
-          to: hostEmail,
-          ...email,
-          idempotencyKey: `listing:${carId}:${action}`,
-        });
-      }
-    } catch (emailError) {
-      console.error("[admin] listing decision email failed", emailError);
-    }
-
-    try {
-      await sendPushNotificationsToUsers({
-        adminClient: admin,
-        userIds: [ownerId],
-        title:
-          action === "approve" ? "Listing approved" : "Listing needs changes",
-        body:
-          action === "approve"
-            ? `${carTitle ?? "Your listing"} is approved and now live for renters.`
-            : `${carTitle ?? "Your listing"} was not approved.${reason ? ` Reason: ${reason}` : ""}`,
-        collapseId: `listing:${carId}`,
-        preferenceKey: "account_security",
-        notificationCategory: "account_security",
-        data: {
-          type: "listing_status",
-          carId: String(carId),
-          status: action === "approve" ? "approved" : "rejected",
-        },
-      });
-    } catch (pushError) {
-      console.error("[admin] listing decision push failed", pushError);
-    }
-  }
 
   redirectToAdminPlatform({
     notice: action === "approve" ? "listing-approved" : "listing-rejected",
@@ -655,6 +574,7 @@ async function deleteListingAction(formData: FormData) {
     targetType: "car",
     actor,
   });
+  refreshPublicListings();
 
   redirectToAdminPlatform({ notice: "listing-deleted" });
 }
