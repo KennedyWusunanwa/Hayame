@@ -1921,6 +1921,7 @@ export function buildRenterVerificationDecisionEmail(params: {
   const renterName = escapeHtml(plainName);
 
   if (params.approved) {
+    const bookingVideos = howToVideoLinks("renter");
     const subject = `${appName}: You're verified and ready to book`;
     const html = `
     <div style="font-family: ${FONT_STACK}; line-height: 1.6; color: ${INK};">
@@ -1932,6 +1933,9 @@ export function buildRenterVerificationDecisionEmail(params: {
         ${metaRow("Status", statusPill("confirmed").replace("Confirmed", "Verified"))}
       </table>
       ${ctaButton(`${siteUrl}/explore`, "Find a car")}
+      <p style="margin: 24px 0 4px; font-weight: 600;">First booking? Watch how it works</p>
+      <p style="margin: 0 0 4px;">Two short videos take you from search to payment.</p>
+      ${bookingVideos.html}
     </div>
   `;
     const text = `You're verified
@@ -1942,7 +1946,10 @@ Your identity and driving licence have been checked and approved. You can now bo
 
 Status: Verified
 
-Find a car: ${siteUrl}/explore`;
+Find a car: ${siteUrl}/explore
+
+First booking? Watch how it works:
+${bookingVideos.text}`;
     return { subject, ...withOfficialFooter(html, text) };
   }
 
