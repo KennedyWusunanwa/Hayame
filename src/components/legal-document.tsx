@@ -70,7 +70,9 @@ export function LegalDocumentView({
         <p className="text-xs font-semibold uppercase tracking-[0.18em] text-sky-200">
           {doc.eyebrow}
         </p>
-        <Heading className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">
+        {/* text-white is needed on the heading itself: the site-wide stylesheet colours
+            every h1-h4 near-black, which made this title invisible on the navy panel. */}
+        <Heading className="mt-2 text-3xl font-bold tracking-tight text-white sm:text-4xl">
           {doc.title}
         </Heading>
         <p className="mt-3 max-w-2xl text-sm leading-7 text-white/85 sm:text-base">
