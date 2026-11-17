@@ -20,6 +20,7 @@ export const ACTION_CATALOG: Record<string, { label: string; severity: AdminSeve
   renter_verification_approved: { label: "Approved a renter verification", severity: "important" },
   renter_verification_rejected: { label: "Rejected a renter verification", severity: "important" },
   listing_edited_by_admin: { label: "Edited a listing as admin", severity: "important" },
+  listing_cover_changed: { label: "Chose a listing's cover photo", severity: "info" },
   listing_edited_by_host: { label: "Host edited a live listing", severity: "important" },
   "errors.cleared": { label: "Cleared resolved error reports", severity: "important" },
   "audit.exported": { label: "Exported the audit log", severity: "important" },

@@ -30,7 +30,10 @@ type Props = {
   carId?: string;
   defaultValues?: Partial<FormValues>;
   redirectTo?: string;
+  /** The listing's photos, cover first. */
   existingPhotos?: ExistingPhoto[];
+  /** Shows "Make cover" on each photo. Admin edit page only. */
+  canChooseCover?: boolean;
 };
 
 const qualityChecklist = [
@@ -62,6 +65,7 @@ export function CarForm({
   defaultValues,
   redirectTo,
   existingPhotos = [],
+  canChooseCover = false,
 }: Props) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
@@ -366,6 +370,34 @@ export function CarForm({
       );
     } catch (err: unknown) {
       setError(friendlyError(err, "Unable to delete photo"));
+    } finally {
+      setPhotoMutatingId((current) => (current === photoId ? null : current));
+    }
+  };
+
+  // The cover is the first photo. Choosing another moves it to the front on the
+  // server, which is what the home page, Explore and both apps show.
+  const makeCoverPhoto = async (photoId: string) => {
+    const managedCarId = carId ?? draftCarId;
+    if (!managedCarId) return;
+    setPhotoMutatingId(photoId);
+    setError(null);
+    try {
+      const res = await fetch(`/api/cars/${managedCarId}/photos`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ coverPhotoId: photoId }),
+      });
+      const payload = (await res.json().catch(() => ({}))) as {
+        data?: ExistingPhoto[];
+        message?: string;
+      };
+      if (!res.ok || !Array.isArray(payload.data)) {
+        throw new Error(payload.message ?? "Unable to change the cover photo");
+      }
+      setExistingPhotosState(payload.data);
+    } catch (err: any) {
+      setError(friendlyError(err, "Unable to change the cover photo"));
     } finally {
       setPhotoMutatingId((current) => (current === photoId ? null : current));
     }
@@ -871,53 +903,81 @@ export function CarForm({
         {existingPhotosState.length > 0 ? (
           <div className="space-y-1">
             <p className="text-xs text-gray-700">
-              {existingPhotosState.length} current photo(s)
+              {existingPhotosState.length} current photo(s). The first one is
+              the cover: the picture shown on the home page, on Explore and in
+              the apps.
+              {canChooseCover
+                ? " Choose \u201cMake cover\u201d on another photo to change it."
+                : ""}
             </p>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-              {existingPhotosState.map((photo) => (
-                <div
-                  key={photo.id}
-                  className="overflow-hidden rounded border border-border bg-white"
-                >
-                  <img
-                    src={photo.url}
-                    alt="Current car photo"
-                    className="h-24 w-full object-cover"
-                    loading="lazy"
-                  />
-                  <div className="flex items-center justify-between gap-2 px-2 py-1 text-xs text-gray-700">
-                    <span className="truncate">Current photo</span>
-                    <div className="flex items-center gap-2">
-                      <label className="cursor-pointer font-semibold text-brand">
-                        <input
-                          type="file"
-                          accept="image/*"
-                          className="hidden"
-                          disabled={photoMutatingId === photo.id}
-                          onChange={(event) => {
-                            const file = event.target.files?.[0];
-                            if (file) {
-                              void replaceExistingPhoto(photo.id, file);
-                            }
-                            event.currentTarget.value = "";
-                          }}
-                        />
-                        {photoMutatingId === photo.id
-                          ? "Updating..."
-                          : "Replace"}
-                      </label>
-                      <button
-                        type="button"
-                        disabled={photoMutatingId === photo.id}
-                        onClick={() => void removeExistingPhoto(photo.id)}
-                        className="shrink-0 font-semibold text-red-600 disabled:opacity-60"
-                      >
-                        {photoMutatingId === photo.id ? "Working..." : "Remove"}
-                      </button>
+              {existingPhotosState.map((photo, index) => {
+                const isCover = index === 0;
+                const busy = photoMutatingId === photo.id;
+                return (
+                  <div
+                    key={photo.id}
+                    className={`overflow-hidden rounded border bg-white ${
+                      isCover ? "border-brand" : "border-border"
+                    }`}
+                  >
+                    <div className="relative">
+                      <img
+                        src={photo.url}
+                        alt={isCover ? "Cover photo" : `Car photo ${index + 1}`}
+                        className="h-28 w-full object-cover sm:h-40"
+                        loading="lazy"
+                      />
+                      {isCover ? (
+                        <span className="absolute left-1.5 top-1.5 rounded bg-brand px-1.5 py-0.5 text-[11px] font-semibold text-white">
+                          Cover
+                        </span>
+                      ) : null}
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 px-2 py-1 text-xs text-gray-700">
+                      <span className="truncate">
+                        {isCover ? "Cover photo" : `Photo ${index + 1}`}
+                      </span>
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                        {canChooseCover && !isCover ? (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void makeCoverPhoto(photo.id)}
+                            className="shrink-0 font-semibold text-brand disabled:opacity-60"
+                          >
+                            Make cover
+                          </button>
+                        ) : null}
+                        <label className="cursor-pointer font-semibold text-brand">
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            disabled={busy}
+                            onChange={(event) => {
+                              const file = event.target.files?.[0];
+                              if (file) {
+                                void replaceExistingPhoto(photo.id, file);
+                              }
+                              event.currentTarget.value = "";
+                            }}
+                          />
+                          {busy ? "Updating..." : "Replace"}
+                        </label>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void removeExistingPhoto(photo.id)}
+                          className="shrink-0 font-semibold text-red-600 disabled:opacity-60"
+                        >
+                          {busy ? "Working..." : "Remove"}
+                        </button>
+                      </div>
                     </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         ) : null}

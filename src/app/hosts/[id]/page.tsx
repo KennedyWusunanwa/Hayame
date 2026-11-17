@@ -10,6 +10,7 @@ import { deriveHostBadgeType } from "@/lib/host-badges";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { getInitials } from "@/lib/utils";
 import type { Car } from "@/lib/types";
+import { COVER_FIRST } from "@/lib/car-photos";
 
 type PageProps = {
   params: { id: string } | Promise<{ id: string }>;
@@ -40,7 +41,8 @@ export default async function HostProfilePage({ params }: PageProps) {
       "id, title, city, region, daily_price, description, car_type, car_photos(url)",
     )
     .eq("owner_id", resolved.id)
-    .order("created_at", { ascending: false });
+    .order("created_at", { ascending: false })
+    .order("created_at", COVER_FIRST);
 
   const hostBadgeType = deriveHostBadgeType({
     hostLevel: profile.host_level,

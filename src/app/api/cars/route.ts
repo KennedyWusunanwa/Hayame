@@ -12,6 +12,7 @@ import {
   buildAdminListingSubmittedEmail,
   sendAdminNotificationSafe,
 } from "@/lib/email";
+import { COVER_FIRST } from "@/lib/car-photos";
 
 function parseNumber(value: string | null) {
   if (!value) return undefined;
@@ -259,17 +260,26 @@ export async function GET(req: Request) {
 
     let { data, error } = await query;
     if (error) {
-      // Backward-compatible fallback if migration view is not yet applied.
+      // Reads the cars table when the view query fails. The apps' list always
+      // lands here: their select names columns the view does not have. Photos
+      // are asked for cover first and `image_url` is filled in from the cover,
+      // so the apps (which read one or the other) show the same picture as the
+      // website. Newest first, like the view query.
       const fallbackQuery = supa
         .from("cars")
         .select("*, car_photos(url)")
-        .limit(24);
+        .order("created_at", { ascending: false })
+        .order("created_at", COVER_FIRST)
+        .limit(qTokens.length > 0 ? 1000 : Number.isFinite(limit) ? limit : 48);
       const fallback =
         mineOnly && ownerId
           ? await fallbackQuery.eq("owner_id", ownerId)
           : await fallbackQuery.eq("approval_status", "approved");
       if (fallback.error) throw fallback.error;
-      data = fallback.data;
+      data = (fallback.data ?? []).map((row: any) => ({
+        ...row,
+        image_url: row?.image_url ?? row?.car_photos?.[0]?.url ?? null,
+      }));
       error = null;
     }
 

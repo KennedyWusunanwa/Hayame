@@ -33,6 +33,7 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { formatCurrency, getInitials } from "@/lib/utils";
 import { carShareUrl } from "@/lib/site-url";
 import { Reveal } from "@/components/ui/reveal";
+import { COVER_FIRST } from "@/lib/car-photos";
 
 export const dynamic = "force-dynamic";
 
@@ -566,6 +567,7 @@ const loadCar = cache(async (id: string): Promise<{
           "*, car_photos(url), owner:profiles!cars_owner_id_fkey(id, full_name, avatar_url, city, is_host, id_verified, phone_verified, email_verified, host_level)",
         )
         .eq("id", id)
+        .order("created_at", COVER_FIRST)
         .maybeSingle();
       if (carData) {
         console.log("[car-detail] supabase client car", { id, found: true });
@@ -582,6 +584,8 @@ const loadCar = cache(async (id: string): Promise<{
         id: `eq.${id}`,
         select:
           "*, car_photos(url), owner:profiles!cars_owner_id_fkey(id,full_name,avatar_url,city,is_host,id_verified,phone_verified,email_verified,host_level)",
+        // Cover first (see src/lib/car-photos.ts).
+        "car_photos.order": "created_at.asc",
       });
       const res = await fetch(
         `${process.env.NEXT_PUBLIC_SUPABASE_URL}/rest/v1/cars?${params.toString()}`,
@@ -738,6 +742,8 @@ async function getCarFromSupabaseRest(id: string): Promise<SupabaseCar | null> {
     id: `eq.${id}`,
     select:
       "*, car_photos(url), owner:profiles!cars_owner_id_fkey(id,full_name,avatar_url,city,is_host,id_verified,phone_verified,email_verified,host_level)",
+    // Cover first (see src/lib/car-photos.ts).
+    "car_photos.order": "created_at.asc",
   });
 
   try {

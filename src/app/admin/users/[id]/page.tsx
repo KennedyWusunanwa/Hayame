@@ -26,6 +26,7 @@ import { sendVerificationEmail } from "@/lib/auth-mail";
 import { buildAdminBroadcastEmail, sendEmailSafe } from "@/lib/email";
 import { readTermsAcceptance } from "@/lib/terms";
 import { formatCurrency } from "@/lib/utils";
+import { COVER_FIRST } from "@/lib/car-photos";
 
 export const dynamic = "force-dynamic";
 
@@ -479,7 +480,8 @@ export default async function AdminUserDetailsPage({
       .from("cars")
       .select("*, car_photos(url)")
       .eq("owner_id", userId)
-      .order("created_at", { ascending: false }),
+      .order("created_at", { ascending: false })
+      .order("created_at", COVER_FIRST),
     admin
       .from("bookings")
       .select(

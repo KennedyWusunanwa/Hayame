@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { failJson } from "@/lib/api-errors";
 import { requireAdminApi } from "@/lib/admin-auth";
 import { logAdminAction } from "@/lib/admin-audit";
+import { refreshPublicListings } from "@/lib/admin-listing-review";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { getRequestUser } from "@/lib/supabase/request-auth";
@@ -13,6 +14,7 @@ import {
   buildAdminListingSubmittedEmail,
   sendAdminNotificationSafe,
 } from "@/lib/email";
+import { COVER_FIRST } from "@/lib/car-photos";
 
 type Params = {
   params: Promise<{ id: string }>;
@@ -36,6 +38,7 @@ export async function GET(req: Request, context: Params) {
         "*, car_photos(url), owner:profiles!cars_owner_id_fkey(id,full_name,avatar_url,city,is_host,id_verified,phone_verified,email_verified,host_level)",
       )
       .eq("id", id)
+      .order("created_at", COVER_FIRST)
       .maybeSingle();
     if (error) throw error;
     if (!data) {
@@ -119,6 +122,8 @@ export async function PUT(req: Request, context: Params) {
         targetId: id,
         actor: admin,
       });
+      // The home page is cached; show the edit there straight away.
+      refreshPublicListings();
       return NextResponse.json({ data });
     }
 

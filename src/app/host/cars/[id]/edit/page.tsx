@@ -35,7 +35,8 @@ export default async function EditCarPage({ params }: PageProps) {
   const { data: existingPhotoRows } = await (supabase as any)
     .from("car_photos")
     .select("id,url")
-    .eq("car_id", hydratedCar.id);
+    .eq("car_id", hydratedCar.id)
+    .order("created_at", { ascending: true });
 
   const existingPhotos =
     ((existingPhotoRows ?? []) as { id: string; url: string }[]).filter(

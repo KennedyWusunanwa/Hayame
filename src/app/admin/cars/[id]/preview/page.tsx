@@ -73,7 +73,8 @@ export default async function AdminListingPreviewPage({ params }: PageProps) {
   const { data: photoRows } = await admin
     .from("car_photos")
     .select("url")
-    .eq("car_id", car.id);
+    .eq("car_id", car.id)
+    .order("created_at", { ascending: true });
   const photos = resolveCarImages(
     (photoRows ?? []).map((row: { url?: string | null }) => row.url),
     {

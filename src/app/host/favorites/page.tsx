@@ -178,7 +178,12 @@ async function loadUserFavorites() {
       .select(
         "car:cars(id,title,city,region,daily_price,car_type,car_photos(url))",
       )
-      .eq("user_id", user.id);
+      .eq("user_id", user.id)
+      // The saved car's photos, cover first (see src/lib/car-photos.ts).
+      .order("created_at", {
+        referencedTable: "car.car_photos",
+        ascending: true,
+      });
 
     return (
       (data as FavoriteRow[] | null)
