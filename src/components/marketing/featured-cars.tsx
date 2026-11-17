@@ -1,5 +1,6 @@
+import Link from "next/link";
+import { ArrowRight } from "lucide-react";
 import { CarCard } from "@/components/car-card";
-import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { Database } from "@/lib/database.types";
 import { deriveHostBadgeType } from "@/lib/host-badges";
 import { createSupabasePublicClient } from "@/lib/supabase/public";
@@ -43,21 +44,20 @@ const FEATURED_SELECT = [
   "phone_verified",
   "email_verified",
 ].join(",");
-const FEATURED_CACHE_TTL_MS = 5 * 60 * 1000;
+/** The home page shows the newest cars up to this many; the rest are on Explore. */
+const HOME_CAR_LIMIT = 12;
 
-let cachedFeatured: { expiresAt: number; cars: FeaturedCar[] } | null = null;
-
+// No cache of our own here: the page itself is cached for five minutes and is
+// refreshed the moment a listing is approved (see refreshPublicListings). A
+// second cache in memory used to keep a newly approved car off the home page
+// for several more minutes.
 async function loadFeaturedCars() {
-  if (cachedFeatured && cachedFeatured.expiresAt > Date.now()) {
-    return cachedFeatured.cars;
-  }
 
   // Starts empty and only ever holds real listings. It previously started as
   // eight mock cars and was replaced only when the query returned rows — so an
   // empty database (data = [], error = null) left the mocks in place and the
   // homepage advertised cars that do not exist. Renters clicked them.
   let featured: FeaturedCar[] = [];
-  let loadedLiveCars = false;
   try {
     const supabase = createSupabasePublicClient();
     const { data, error } = await (supabase as any)
@@ -65,7 +65,7 @@ async function loadFeaturedCars() {
       .select(FEATURED_SELECT)
       .eq("approval_status", "approved")
       .order("created_at", { ascending: false })
-      .limit(8);
+      .limit(HOME_CAR_LIMIT);
     if (error) throw error;
     if (data && data.length > 0) {
       featured = (data as FeaturedRow[])
@@ -95,7 +95,6 @@ async function loadFeaturedCars() {
           }),
           isFavorite: false,
         }));
-      loadedLiveCars = featured.length > 0;
     }
   } catch {
     // Showing nothing is the honest failure mode. Inventing listings to fill
@@ -103,12 +102,6 @@ async function loadFeaturedCars() {
     featured = [];
   }
 
-  if (loadedLiveCars) {
-    cachedFeatured = {
-      expiresAt: Date.now() + FEATURED_CACHE_TTL_MS,
-      cars: featured,
-    };
-  }
   return featured;
 }
 
@@ -133,22 +126,13 @@ export async function FeaturedCars() {
               Featured cars across Ghana
             </h2>
           </div>
-          <div className="hidden items-center gap-3 md:flex">
-            <button
-              type="button"
-              aria-label="Previous featured cars"
-              className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-300/80 bg-white text-slate-600 shadow-sm transition hover:text-slate-900"
-            >
-              <ChevronLeft className="h-5 w-5" />
-            </button>
-            <button
-              type="button"
-              aria-label="Next featured cars"
-              className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-300/80 bg-white text-slate-600 shadow-sm transition hover:text-slate-900"
-            >
-              <ChevronRight className="h-5 w-5" />
-            </button>
-          </div>
+          <Link
+            href="/explore"
+            className="hidden items-center gap-1 text-sm font-semibold text-brand hover:underline md:inline-flex"
+          >
+            See all cars
+            <ArrowRight className="h-4 w-4" />
+          </Link>
         </div>
         <div className="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {featured.map((car) => (
@@ -172,6 +156,15 @@ export async function FeaturedCars() {
               isFavorite={car.isFavorite}
             />
           ))}
+        </div>
+        <div className="mt-10 flex justify-center">
+          <Link
+            href="/explore"
+            className="inline-flex h-12 items-center gap-2 rounded-xl bg-brand px-7 text-sm font-semibold !text-white shadow-sm transition-transform hover:scale-[1.02]"
+          >
+            See more cars
+            <ArrowRight className="h-4 w-4" />
+          </Link>
         </div>
       </Reveal>
     </section>

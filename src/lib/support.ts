@@ -19,6 +19,22 @@ export const X_URL =
 export const SNAPCHAT_URL =
   process.env.NEXT_PUBLIC_SNAPCHAT_URL?.trim() ||
   "https://snapchat.com/t/Dyf51i3d";
+/** Every video on the channel, newest first. */
+export const YOUTUBE_VIDEOS_URL = "https://www.youtube.com/@hayameofficial/videos";
+/**
+ * The how-to videos on YouTube. Each audience has one for the app and one for
+ * the website. Replace a link here when a video is re-uploaded.
+ */
+export const HOW_TO_VIDEOS = {
+  renter: {
+    app: "https://www.youtube.com/shorts/3KXh-GVkSto",
+    web: "https://www.youtube.com/watch?v=ZcyO84ElqbA",
+  },
+  host: {
+    app: "https://www.youtube.com/shorts/toGCxl4-xF0",
+    web: "https://www.youtube.com/watch?v=nqU7U90P5PY",
+  },
+} as const;
 export const IOS_APP_STORE_URL =
   process.env.NEXT_PUBLIC_IOS_APP_STORE_URL?.trim() ||
   "https://apps.apple.com/gh/app/hayame/id6760410961";

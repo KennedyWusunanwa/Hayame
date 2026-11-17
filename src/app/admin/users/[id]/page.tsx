@@ -17,6 +17,7 @@ import { EvidenceGallery } from "@/components/admin/image-lightbox";
 import { RenterVerificationCard } from "@/components/admin/renter-verification-card";
 import { requireAdmin } from "@/lib/admin-auth";
 import { logAdminAction } from "@/lib/admin-audit";
+import { sendWelcomeEmailOnce } from "@/lib/welcome-email";
 import { can } from "@/lib/admin-permissions";
 import { resolveCarImage } from "@/lib/car-images";
 import { friendlyError } from "@/lib/client-errors";
@@ -276,6 +277,9 @@ async function confirmUserEmailAction(formData: FormData) {
       .from("profiles")
       .update({ email_verified: true, updated_at: new Date().toISOString() })
       .eq("id", userId);
+
+    // They never clicked the link, so they have not had the welcome email either.
+    await sendWelcomeEmailOnce(userId);
 
     await logAdminAction({
       action: "user_email_confirmed_manually",

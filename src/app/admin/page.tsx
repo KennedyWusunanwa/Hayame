@@ -45,6 +45,7 @@ import { logAdminAction } from "@/lib/admin-audit";
 import { queryAudit } from "@/lib/admin-audit-query";
 import { can, type Permission } from "@/lib/admin-permissions";
 import { reviewHostApplication } from "@/lib/admin-host-applications";
+import { refreshPublicListings, reviewListing } from "@/lib/admin-listing-review";
 import { resolveCarImage } from "@/lib/car-images";
 import { ilikeTerm, matchesQuery } from "@/lib/admin-search";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
@@ -108,6 +109,19 @@ function getAdminNotice(searchParams: { notice?: string; count?: string }): {
         tone: "success",
         title: "Host rejected",
         description: "The rejection was saved and the applicant was updated.",
+      };
+    case "listing-approved":
+      return {
+        tone: "success",
+        title: "Listing approved",
+        description:
+          "The car is live for renters and the host has been told by email and in the app.",
+      };
+    case "listing-approve-failed":
+      return {
+        tone: "error",
+        title: "The listing was not approved",
+        description: "Nothing changed. Try again, or approve it from Moderation.",
       };
     case "listing-deleted":
       return {
@@ -187,6 +201,25 @@ async function reviewAction(formData: FormData) {
   });
 }
 
+/** Approve a listing straight from the vehicles page (the same steps as the moderation queue). */
+async function approveListingAction(formData: FormData) {
+  "use server";
+  const actor = await requireAdmin("vehicles.review");
+  const carId = String(formData.get("approveCarId") ?? "");
+  const currentQuery = typeof formData.get("q") === "string" ? String(formData.get("q") ?? "") : "";
+  if (!carId) {
+    redirectToAdmin({ tab: "vehicles" });
+  }
+
+  const admin = createSupabaseAdminClient() as any;
+  const result = await reviewListing({ admin, actor, carId, action: "approve" });
+  redirectToAdmin({
+    tab: "vehicles",
+    q: currentQuery,
+    notice: result.ok ? "listing-approved" : "listing-approve-failed",
+  });
+}
+
 async function deleteListingAction(formData: FormData) {
   "use server";
   const actor = await requireAdmin("vehicles.delete");
@@ -205,6 +238,7 @@ async function deleteListingAction(formData: FormData) {
     targetType: "car",
     actor,
   });
+  refreshPublicListings();
   redirectToAdmin({ notice: "listing-deleted" });
 }
 
@@ -233,6 +267,7 @@ async function bulkDeleteListingsAction(formData: FormData) {
     metadata: { count: carIds.length, car_ids: carIds.join(",") },
     actor,
   });
+  refreshPublicListings();
   redirectToAdmin({ notice: "listings-deleted", count: carIds.length });
 }
 
@@ -1196,6 +1231,7 @@ export default async function AdminPage({
           </CardHeader>
           <CardContent>
             <form action={bulkDeleteListingsAction} className="space-y-4">
+              <input type="hidden" name="q" value={query} />
               <div className="flex flex-col gap-2 rounded-xl border border-border bg-gray-50 p-3 sm:flex-row sm:items-center sm:justify-between">
                 <p className="text-xs text-gray-700">
                   Showing {(cars ?? []).length}{" "}
@@ -1332,6 +1368,17 @@ export default async function AdminPage({
                           >
                             Edit
                           </Link>
+                          {String(car.approval_status ?? "pending").toLowerCase() !== "approved" ? (
+                            <PendingSubmitButton
+                              formAction={approveListingAction}
+                              name="approveCarId"
+                              value={car.id}
+                              className="rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-emerald-700"
+                              pendingLabel="Approving..."
+                            >
+                              Approve
+                            </PendingSubmitButton>
+                          ) : null}
                           <PendingSubmitButton
                             formAction={deleteListingAction}
                             name="carId"
