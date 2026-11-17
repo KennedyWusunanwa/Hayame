@@ -88,7 +88,8 @@ export function PhotoUploader({ carId }: Props) {
         const { data } = await supa
           .from("car_photos")
           .select("url")
-          .eq("car_id", carId);
+          .eq("car_id", carId)
+          .order("created_at", { ascending: true });
         if (data) {
           setPhotos(data.map((p: { url: string }) => p.url));
         }

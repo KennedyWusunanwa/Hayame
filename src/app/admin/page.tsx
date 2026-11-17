@@ -688,7 +688,11 @@ export default async function AdminPage({
   const carIds = (cars ?? []).map((car: any) => car.id);
   const { data: carPhotoRows } =
     carIds.length > 0
-      ? await admin.from("car_photos").select("car_id,url").in("car_id", carIds)
+      ? await admin
+          .from("car_photos")
+          .select("car_id,url")
+          .in("car_id", carIds)
+          .order("created_at", { ascending: true })
       : { data: [] };
   const photosByCar = new Map<string, string[]>();
   (carPhotoRows ?? []).forEach((row: any) => {

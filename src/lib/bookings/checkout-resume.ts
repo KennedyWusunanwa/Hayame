@@ -4,6 +4,7 @@ import { addMinutes, differenceInCalendarDays } from "date-fns";
 import { POST as finalizePaystackBooking } from "@/app/api/bookings/paystack/route";
 import { verifyPaystackTransaction } from "@/lib/paystack";
 import { isOutsideListingRegion } from "@/lib/utils";
+import { COVER_FIRST } from "@/lib/car-photos";
 
 // Resumable checkout.
 //
@@ -29,7 +30,7 @@ export const BOOKING_CHECKOUT_SELECT =
   "id,car_id,renter_id,start_date,end_date,status,hold_expires_at,trip_use_region,trip_use_city,trip_use_address,delivery_address,delivery_time,contact_phone,delivery_notes,trip_outside_accra,trip_outside_listing_region,outside_accra_surcharge,payment_status,payment_reference,payment_provider,rejection_reason,created_at";
 
 export const CAR_CHECKOUT_SELECT =
-  "id,title,daily_price,owner_id,instant_book,is_available,approval_status,city,region,delivery_available,delivery_fee,insurance_fee,deposit_amount,outside_accra_fee,image_url,car_photos(url),owner:profiles!cars_owner_id_fkey(id,full_name)";
+  "id,title,daily_price,owner_id,instant_book,is_available,approval_status,city,region,delivery_available,delivery_fee,insurance_fee,deposit_amount,outside_accra_fee,car_photos(url),owner:profiles!cars_owner_id_fkey(id,full_name)";
 
 export type CheckoutIssue = { code: string; message: string };
 
@@ -300,6 +301,7 @@ export async function loadCheckoutCar(db: any, carId: string) {
     .from("cars")
     .select(CAR_CHECKOUT_SELECT)
     .eq("id", carId)
+    .order("created_at", COVER_FIRST)
     .maybeSingle();
   return data ?? null;
 }

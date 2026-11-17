@@ -42,6 +42,11 @@ export async function GET(req: Request) {
         .lt("end_date", today);
     }
 
+    // The car's photos, cover first (see src/lib/car-photos.ts).
+    const BOOKING_CAR_COVER_FIRST = {
+      referencedTable: "cars.car_photos",
+      ascending: true,
+    } as const;
     const bookingSelect =
       "id,car_id,renter_id,start_date,end_date,status,trip_use_region,trip_use_city,trip_use_address,delivery_address,delivery_time,contact_phone,delivery_notes,trip_outside_accra,trip_outside_listing_region,outside_accra_surcharge,nights,daily_rate,subtotal,platform_fee,insurance_fee,delivery_fee,deposit_amount,total_price,payment_status,payment_reference,payment_provider,paid_at,approved_at,rejected_at,rejection_reason,created_at,cars(id,title,city,region,owner_id,cancellation_policy,car_photos(url),owner:profiles!cars_owner_id_fkey(id,full_name,avatar_url,phone)),renter:profiles!bookings_renter_id_fkey(id,full_name,avatar_url,phone)";
 
@@ -50,7 +55,8 @@ export async function GET(req: Request) {
       .select(bookingSelect)
       .eq("renter_id", user.id)
       .order("created_at", { ascending: false })
-      .order("start_date", { ascending: false });
+      .order("start_date", { ascending: false })
+      .order("created_at", BOOKING_CAR_COVER_FIRST);
 
     const ownerBookings =
       ownerCarIds.length > 0
@@ -60,6 +66,7 @@ export async function GET(req: Request) {
             .in("car_id", ownerCarIds)
             .order("created_at", { ascending: false })
             .order("start_date", { ascending: false })
+            .order("created_at", BOOKING_CAR_COVER_FIRST)
         : { data: [], error: null };
 
     if (renterBookings.error || ownerBookings.error) {

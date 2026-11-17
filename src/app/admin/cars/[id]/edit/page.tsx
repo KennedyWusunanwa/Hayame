@@ -5,6 +5,7 @@ import { CarForm } from "@/components/car-form";
 import { AvailabilityForm } from "@/components/availability-form";
 import { requireAdmin } from "@/lib/admin-auth";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { loadCarPhotos } from "@/lib/car-photos";
 
 type PageProps = {
   params: { id: string } | Promise<{ id: string }>;
@@ -21,17 +22,24 @@ export default async function AdminEditCarPage({ params }: PageProps) {
     .select("*")
     .eq("id", resolvedParams.id)
     .maybeSingle();
-  const { data: existingPhotoRows } = await admin
-    .from("car_photos")
-    .select("id,url")
-    .eq("car_id", resolvedParams.id);
-
-  const existingPhotos =
-    ((existingPhotoRows ?? []) as { id: string; url: string }[]).filter(
-      (photo) => Boolean(photo.id && photo.url),
-    ) ?? [];
-
   if (!car) return notFound();
+
+  // Cover first, then in the order added.
+  const existingPhotos = await loadCarPhotos(admin, car.id).catch(() => []);
+  const { data: owner } = car.owner_id
+    ? await admin
+        .from("profiles")
+        .select("id,full_name")
+        .eq("id", car.owner_id)
+        .maybeSingle()
+    : { data: null };
+  const status = String(car.approval_status ?? "pending").toLowerCase();
+  const statusLabel =
+    status === "approved"
+      ? "Live"
+      : status === "rejected"
+        ? "Rejected"
+        : "Waiting for review";
 
   return (
     <div className="space-y-6">
@@ -42,12 +50,42 @@ export default async function AdminEditCarPage({ params }: PageProps) {
             {car.title}
           </h1>
           <p className="text-sm text-gray-600">
-            Update details and save to publish changes.
+            {statusLabel}
+            {owner?.full_name ? (
+              <>
+                {" \u00b7 Host: "}
+                <Link
+                  href={`/admin/users/${owner.id}`}
+                  className="font-semibold text-brand hover:underline"
+                >
+                  {owner.full_name}
+                </Link>
+              </>
+            ) : null}
+          </p>
+          <p className="mt-1 text-sm text-gray-600">
+            Change anything below: details, prices, rules, photos, the cover
+            photo and blocked dates.{" "}
+            {status === "approved"
+              ? "Saving publishes the changes straight away."
+              : "Saving also approves the listing and puts it live."}{" "}
+            Photo and cover changes are saved as soon as you make them.
           </p>
         </div>
-        <Link href="/admin" className="text-sm font-semibold text-brand">
-          Back to admin
-        </Link>
+        <div className="flex shrink-0 items-center gap-4">
+          <Link
+            href={`/admin/cars/${car.id}/preview`}
+            className="text-sm font-semibold text-brand"
+          >
+            Preview
+          </Link>
+          <Link
+            href="/admin?tab=vehicles"
+            className="text-sm font-semibold text-brand"
+          >
+            Back to vehicles
+          </Link>
+        </div>
       </div>
       <Card>
         <CardHeader>
@@ -56,8 +94,9 @@ export default async function AdminEditCarPage({ params }: PageProps) {
         <CardContent>
           <CarForm
             carId={car.id}
-            redirectTo="/admin"
+            redirectTo="/admin?tab=vehicles"
             existingPhotos={existingPhotos}
+            canChooseCover
             defaultValues={{
               title: car.title ?? "",
               description: car.description ?? "",

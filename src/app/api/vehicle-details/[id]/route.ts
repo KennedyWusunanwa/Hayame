@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { failJson } from "@/lib/api-errors";
 import type { Database } from "@/lib/database.types";
+import { COVER_FIRST } from "@/lib/car-photos";
 
 type Params = {
   params: Promise<{ id: string }>;
@@ -17,6 +18,7 @@ export async function GET(_: Request, context: Params) {
         "*, car_photos(url), owner:profiles!cars_owner_id_fkey(id, full_name, avatar_url, city)",
       )
       .eq("id", id)
+      .order("created_at", COVER_FIRST)
       .maybeSingle<
         Database["public"]["Tables"]["cars"]["Row"] & {
           car_photos?: { url: string }[];

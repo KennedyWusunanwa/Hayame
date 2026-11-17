@@ -859,6 +859,7 @@ export default async function AdminPlatformPage({
           .from("car_photos")
           .select("car_id,url")
           .in("car_id", pendingCarIds)
+          .order("created_at", { ascending: true })
       : { data: [] };
   const listingPhotosByCar = new Map<string, string[]>();
   (pendingPhotoRows ?? []).forEach((row: any) => {

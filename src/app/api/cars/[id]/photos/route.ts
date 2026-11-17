@@ -1,6 +1,9 @@
 import { NextResponse } from "next/server";
 import { failJson } from "@/lib/api-errors";
 import { requireAdminApi } from "@/lib/admin-auth";
+import { logAdminAction } from "@/lib/admin-audit";
+import { refreshPublicListings } from "@/lib/admin-listing-review";
+import { loadCarPhotos, makeCoverPhoto } from "@/lib/car-photos";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { getRequestUser } from "@/lib/supabase/request-auth";
@@ -106,14 +109,11 @@ export async function GET(req: Request, context: Params) {
       );
     }
 
-    const { data, error } = await access.client
-      .from("car_photos")
-      .select("id,url")
-      .eq("car_id", carId);
-    if (error) throw error;
+    // Cover first, then in the order added.
+    const data = await loadCarPhotos(access.client, carId);
 
     return NextResponse.json({
-      data: data ?? [],
+      data,
       meta: {
         max_photos: MAX_PHOTOS,
       },
@@ -231,6 +231,7 @@ export async function POST(req: Request, context: Params) {
         await storageClient.storage.from(bucket).remove([oldPath]);
       }
 
+      refreshPublicListings();
       return NextResponse.json({ data: updatedPhoto });
     }
 
@@ -244,6 +245,7 @@ export async function POST(req: Request, context: Params) {
       throw insertError;
     }
 
+    refreshPublicListings();
     return NextResponse.json({ data: insertedPhoto });
   } catch (error: any) {
     const message = error?.message ?? "Failed to upload photo";
@@ -254,6 +256,75 @@ export async function POST(req: Request, context: Params) {
       route: "/api/cars/[id]/photos",
       status,
       userMessage: "Couldn't upload the photo. Please try again.",
+    });
+  }
+}
+
+/**
+ * Chooses the listing's cover photo: `{ "coverPhotoId": "<photo id>" }`.
+ * Admins only. The photo is moved to the front of the listing's photos, which is
+ * what the home page, Explore, the listing page and both apps read as the cover
+ * (see src/lib/car-photos.ts).
+ */
+export async function PATCH(req: Request, context: Params) {
+  const { id: carId } = await context.params;
+  try {
+    const admin = await requireAdminApi("vehicles.review");
+    if (!admin) {
+      return NextResponse.json(
+        { message: "Only an admin can choose the cover photo." },
+        { status: 403 },
+      );
+    }
+
+    const body = (await req.json().catch(() => ({}))) as {
+      coverPhotoId?: string;
+    };
+    const photoId = String(body.coverPhotoId ?? "").trim();
+    if (!photoId) {
+      return NextResponse.json(
+        { message: "Missing coverPhotoId" },
+        { status: 400 },
+      );
+    }
+
+    const adminClient = createSupabaseAdminClient() as any;
+    const { data: car } = await adminClient
+      .from("cars")
+      .select("id,title")
+      .eq("id", carId)
+      .maybeSingle();
+    if (!car) {
+      return NextResponse.json({ message: "Car not found" }, { status: 404 });
+    }
+
+    const result = await makeCoverPhoto(adminClient, carId, photoId);
+    if (!result.ok) {
+      return NextResponse.json(
+        { message: result.message },
+        { status: result.status },
+      );
+    }
+
+    if (result.changed) {
+      await logAdminAction({
+        action: "listing_cover_changed",
+        summary: `${admin.name} chose a new cover photo for the listing ${car.title ?? carId}`,
+        targetType: "car",
+        targetId: carId,
+        actor: admin,
+      });
+      refreshPublicListings();
+    }
+
+    return NextResponse.json({ data: result.photos });
+  } catch (error: any) {
+    return failJson({
+      error,
+      req,
+      route: "/api/cars/[id]/photos",
+      status: 400,
+      userMessage: "Couldn't change the cover photo. Please try again.",
     });
   }
 }
@@ -302,6 +373,7 @@ export async function DELETE(req: Request, context: Params) {
       await storageClient.storage.from(bucket).remove([path]);
     }
 
+    refreshPublicListings();
     return NextResponse.json({ ok: true });
   } catch (error: any) {
     return failJson({

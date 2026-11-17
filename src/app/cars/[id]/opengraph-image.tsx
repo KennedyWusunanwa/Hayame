@@ -1,6 +1,7 @@
 import { ImageResponse } from "next/og";
 import { getSocialPreviewLogoSrc } from "@/lib/social-preview-logo";
 import { createSupabasePublicClient } from "@/lib/supabase/public";
+import { COVER_FIRST } from "@/lib/car-photos";
 
 export const runtime = "nodejs";
 export const alt = "Hayame vehicle listing";
@@ -106,6 +107,7 @@ async function loadListingPreview(id: string) {
       .select("title,city,region,approval_status,car_photos(url)")
       .eq("id", id)
       .eq("approval_status", "approved")
+      .order("created_at", COVER_FIRST)
       .maybeSingle();
 
     if (!data) return null;
