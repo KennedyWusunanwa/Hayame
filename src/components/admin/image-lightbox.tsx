@@ -50,7 +50,7 @@ function Lightbox({ items, start, onClose }: { items: PreviewItem[]; start: numb
       onClick={onClose}
     >
       <div className="flex items-center justify-between gap-3 px-4 py-3 text-white" onClick={(e) => e.stopPropagation()}>
-        <p className="min-w-0 truncate text-sm font-semibold">
+        <p className="min-w-0 truncate text-sm font-semibold text-white">
           {item.label}
           {many ? <span className="ml-2 font-normal text-white/60">{index + 1} / {items.length}</span> : null}
         </p>
