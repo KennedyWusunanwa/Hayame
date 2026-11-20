@@ -17,6 +17,7 @@ import {
   type PaystackTransaction,
 } from "@/lib/paystack-reports";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { isOfflinePayment, offlineMethodLabel, offlinePaymentProgress } from "@/lib/offline-payments";
 
 export const dynamic = "force-dynamic";
 
@@ -249,7 +250,7 @@ export default async function AdminPaymentsPage({
   // --- Hayame's own books for the same period -------------------------------
   let ledgerQuery = admin
     .from("bookings")
-    .select("status,payment_status,total_price,subtotal,platform_fee,insurance_fee,delivery_fee,outside_accra_surcharge,deposit_amount,paid_at")
+    .select("status,payment_status,total_price,subtotal,platform_fee,insurance_fee,delivery_fee,outside_accra_surcharge,deposit_amount,paid_at,payment_provider,payment_reference")
     .in("payment_status", ["paid", "refunded", "refund_failed"])
     .not("paid_at", "is", null)
     .limit(5000);
@@ -261,6 +262,40 @@ export default async function AdminPaymentsPage({
   const refundedRows = ledger.filter((row) => row.payment_status === "refunded");
   const refundFailedRows = ledger.filter((row) => row.payment_status === "refund_failed");
   const openDepositRows = kept.filter((row) => ["awaiting_host", "confirmed"].includes(String(row.status)));
+  // Part-paid bookings recorded by an admin: what is still to come in.
+  const stillOwed = kept.reduce(
+    (total, row) => total + (isOfflinePayment(row.payment_provider) ? offlinePaymentProgress(row.payment_reference, Number(row.total_price ?? 0)).owed : 0),
+    0,
+  );
+
+  // --- Paid outside the app (bank transfer etc.), recorded by an admin ------
+  // Paystack never sees these, so they are listed from our own bookings.
+  let offlineQuery = admin
+    .from("bookings")
+    .select("id,status,payment_status,payment_provider,payment_reference,total_price,paid_at,start_date,end_date,renter_id,cars(title)")
+    .in("payment_status", ["paid", "refunded"])
+    .not("payment_provider", "is", null)
+    .neq("payment_provider", "paystack")
+    .not("paid_at", "is", null)
+    .order("paid_at", { ascending: false })
+    .limit(500);
+  if (from) offlineQuery = offlineQuery.gte("paid_at", from);
+  const { data: offlineData } = await offlineQuery;
+  const offlineRenterIds = Array.from(new Set(((offlineData ?? []) as any[]).map((row) => row.renter_id).filter(Boolean)));
+  const offlineProfiles = new Map<string, { full_name: string | null; phone: string | null }>();
+  if (offlineRenterIds.length > 0) {
+    const { data } = await admin.from("profiles").select("id,full_name,phone").in("id", offlineRenterIds);
+    ((data ?? []) as any[]).forEach((row) => offlineProfiles.set(row.id, row));
+  }
+  const offlineAll = ((offlineData ?? []) as any[]).map((row) => {
+    const total = Number(row.total_price ?? 0);
+    const progress = offlinePaymentProgress(row.payment_reference, total);
+    const profile = offlineProfiles.get(row.renter_id);
+    return { ...row, total, ...progress, renterName: profile?.full_name || "Unknown renter", renterPhone: profile?.phone ?? null };
+  });
+  const offlineKept = offlineAll.filter((row) => row.payment_status === "paid");
+  const offlineReceived = offlineKept.reduce((total, row) => total + row.received, 0);
+  const offlineOwed = offlineKept.reduce((total, row) => total + row.owed, 0);
 
   // --- Table rows -----------------------------------------------------------
   const lowered = query.toLowerCase();
@@ -280,6 +315,13 @@ export default async function AdminPaymentsPage({
       .filter(Boolean)
       .some((value) => String(value).toLowerCase().includes(lowered));
   });
+  const offlineVisible = offlineAll.filter((row) => {
+    if (status !== "all" && status !== "success") return false;
+    if (!lowered) return true;
+    return [row.renterName, row.renterPhone, row.payment_reference, row.cars?.title, row.id]
+      .filter(Boolean)
+      .some((value) => String(value).toLowerCase().includes(lowered));
+  });
   const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const currentPage = Math.min(page, pageCount);
   const visible = filtered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
@@ -289,7 +331,7 @@ export default async function AdminPaymentsPage({
   const canSeeUsers = can(me.role, "users.view");
 
   const TABS: { key: Tab; label: string; count: number }[] = [
-    { key: "transactions", label: "Transactions", count: filtered.length },
+    { key: "transactions", label: "Transactions", count: filtered.length + offlineVisible.length },
     { key: "refunds", label: "Refunds", count: refunds.value?.meta?.total ?? refundRows.length },
     { key: "payouts", label: "Payouts to bank", count: settlements.value?.meta?.total ?? settlementRows.length },
   ];
@@ -382,6 +424,7 @@ export default async function AdminPaymentsPage({
         <Panel title={`Hayame bookings, ${periodLabel}`} description="How the money paid in this period breaks down in our own records.">
           <dl className="space-y-2 text-sm">
             <Row label={`Paid bookings (${kept.length})`} value={cedis(sum(kept, "total_price"))} strong />
+            {stillOwed > 0 ? <Row label="Still owed on part-paid bookings" value={`- ${cedis(stillOwed)}`} /> : null}
             <Row label="Rental charges" value={cedis(sum(kept, "subtotal"))} />
             <Row label="Platform fee (Hayame income)" value={cedis(sum(kept, "platform_fee"))} strong />
             <Row label="Insurance" value={cedis(sum(kept, "insurance_fee"))} />
@@ -396,6 +439,22 @@ export default async function AdminPaymentsPage({
           </dl>
         </Panel>
       </div>
+
+      {offlineAll.length > 0 ? (
+        <Panel
+          title={`Paid outside the app, ${periodLabel}`}
+          description="Bookings paid by bank transfer or another way Paystack does not see, recorded by an admin. They count in the dashboard, accounting and host earnings like any other paid booking."
+        >
+          <dl className="grid gap-2 text-sm sm:grid-cols-3 sm:gap-6">
+            <Row label={`Bookings (${offlineKept.length})`} value={cedis(offlineKept.reduce((total, row) => total + row.total, 0))} strong />
+            <Row label="Received" value={cedis(offlineReceived)} strong />
+            <Row label="Still owed" value={cedis(offlineOwed)} strong />
+          </dl>
+          {offlineOwed > 0 ? (
+            <p className="mt-3 text-xs text-amber-800">Do not pay the host for a part-paid booking until the balance is in. When it arrives, update the booking&apos;s reference to &quot;paid GHS total of total&quot;.</p>
+          ) : null}
+        </Panel>
+      ) : null}
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap gap-2">
@@ -435,8 +494,8 @@ export default async function AdminPaymentsPage({
           </div>
           {periodTransactions.error ? (
             <p className="text-sm text-red-700">Transactions could not be loaded from Paystack. Refresh to try again.</p>
-          ) : visible.length === 0 ? (
-            <p className="text-sm text-gray-600">No payments match this period and filter.</p>
+          ) : visible.length === 0 && offlineVisible.length === 0 ? (
+            <p className="text-sm text-gray-600">No Paystack payments match this period and filter.</p>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full min-w-[920px] text-left text-sm">
@@ -498,6 +557,55 @@ export default async function AdminPaymentsPage({
                       );
                     })}
                 </tbody>
+                {offlineVisible.length > 0 ? (
+                  <tbody className="divide-y divide-border/60">
+                    <tr>
+                      <td colSpan={7} className="pb-1 pt-5 text-xs font-semibold uppercase tracking-[0.14em] text-gray-500">
+                        Paid outside the app (recorded by an admin)
+                      </td>
+                    </tr>
+                  {offlineVisible.map((row) => (
+                    <tr key={row.id}>
+                      <td className="whitespace-nowrap py-2.5 pr-3 align-top text-gray-700">{when(row.paid_at)}</td>
+                      <td className="py-2.5 pr-3 align-top">
+                        {canSeeUsers ? (
+                          <Link href={`/admin/users/${row.renter_id}`} className="font-semibold text-[#0A2B54] hover:underline">
+                            {row.renterName}
+                          </Link>
+                        ) : (
+                          <span className="font-semibold text-foreground">{row.renterName}</span>
+                        )}
+                        <p className="text-xs text-gray-500">{row.renterPhone ?? "No phone on file"}</p>
+                      </td>
+                      <td className="py-2.5 pr-3 align-top">
+                        <p className="text-foreground">{row.cars?.title ?? "Car"}</p>
+                        <p className="text-xs text-gray-500">
+                          {String(row.id).slice(0, 8).toUpperCase()} · {String(row.status).replace(/_/g, " ")} · {row.start_date} to {row.end_date}
+                        </p>
+                        <p className="mt-0.5 break-all font-mono text-[11px] text-gray-400">{row.payment_reference}</p>
+                      </td>
+                      <td className="whitespace-nowrap py-2.5 pr-3 text-right align-top">
+                        <p className="font-semibold text-foreground">{cedis(row.received)}</p>
+                        {row.owed > 0 ? <p className="text-xs text-gray-500">of {cedis(row.total)}</p> : null}
+                      </td>
+                      <td className="whitespace-nowrap py-2.5 pr-3 text-right align-top text-gray-600">None</td>
+                      <td className="py-2.5 pr-3 align-top text-gray-700">{offlineMethodLabel(row.payment_provider)}</td>
+                      <td className="py-2.5 pr-3 align-top">
+                        {row.payment_status === "refunded" ? (
+                          <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-bold ${statusClass("reversed")}`}>Refunded</span>
+                        ) : row.owed > 0 ? (
+                          <>
+                            <span className="inline-flex rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-900">Part paid</span>
+                            <p className="mt-1 text-xs font-semibold text-amber-900">{cedis(row.owed)} still owed</p>
+                          </>
+                        ) : (
+                          <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-bold ${statusClass("success")}`}>Received</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                  </tbody>
+                ) : null}
               </table>
             </div>
           )}
