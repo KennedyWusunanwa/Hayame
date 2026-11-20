@@ -297,10 +297,19 @@ export type BookingMoney = {
   total_price: number | null;
   paid_at: string | null;
   payment_reference: string | null;
+  /** "paystack" (or null on old rows) for money taken in the app; "bank_transfer" for a
+   * booking paid outside it and recorded by an admin. */
+  payment_provider?: string | null;
 };
 
 export const BOOKING_MONEY_COLUMNS =
-  "id,car_id,start_date,end_date,status,payment_status,subtotal,platform_fee,insurance_fee,delivery_fee,outside_accra_surcharge,deposit_amount,total_price,paid_at,payment_reference";
+  "id,car_id,start_date,end_date,status,payment_status,subtotal,platform_fee,insurance_fee,delivery_fee,outside_accra_surcharge,deposit_amount,total_price,paid_at,payment_reference,payment_provider";
+
+/** Paystack only charges for money it handled: not for a booking paid by bank transfer. */
+function paystackFeeEstimate(booking: Pick<BookingMoney, "payment_provider">, collected: number) {
+  const provider = String(booking.payment_provider ?? "paystack").trim().toLowerCase();
+  return provider === "paystack" || provider === "" ? round2((collected * PAYSTACK_FEE_PERCENT) / 100) : 0;
+}
 
 /** The host's side of a booking, before and after Hayame's host commission. */
 export function hostShare(booking: BookingMoney) {
@@ -691,7 +700,7 @@ export async function getAccountingSnapshot(db: any): Promise<AccountingSnapshot
       totals.refunded = round2(totals.refunded + collected);
     } else {
       totals.collected = round2(totals.collected + collected);
-      totals.paystack_fees_estimate = round2(totals.paystack_fees_estimate + (collected * PAYSTACK_FEE_PERCENT) / 100);
+      totals.paystack_fees_estimate = round2(totals.paystack_fees_estimate + paystackFeeEstimate(booking, collected));
     }
     if (counts && state) {
       totals.service_fees = round2(totals.service_fees + Number(booking.platform_fee ?? 0));
@@ -723,7 +732,7 @@ export async function getAccountingSnapshot(db: any): Promise<AccountingSnapshot
       collected,
       service_fee: round2(Number(booking.platform_fee ?? 0)),
       deposit: round2(Number(booking.deposit_amount ?? 0)),
-      paystack_fee_estimate: refunded ? 0 : round2((collected * PAYSTACK_FEE_PERCENT) / 100),
+      paystack_fee_estimate: refunded ? 0 : paystackFeeEstimate(booking, collected),
       host_gross: share.gross,
       host_commission: share.commission,
       host_net: share.net,
