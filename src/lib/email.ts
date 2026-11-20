@@ -1202,6 +1202,17 @@ export function buildAdminBroadcastEmail(params: {
  * The two how-to videos for an audience (one for the app, one for the website),
  * as a block that drops into any email.
  */
+/** The picture YouTube shows for a video (works for /watch?v= and /shorts/ links). */
+function youTubeThumbnail(url: string) {
+  const id = url.match(/(?:v=|shorts\/|youtu\.be\/)([A-Za-z0-9_-]{6,})/)?.[1];
+  return id ? `https://img.youtube.com/vi/${id}/hqdefault.jpg` : null;
+}
+
+/**
+ * The how-to videos as two picture cards side by side (each the video's own
+ * thumbnail, linked to the video). Email clients that block images still get
+ * the label and the link under each picture.
+ */
 function howToVideoLinks(audience: "renter" | "host") {
   const links = HOW_TO_VIDEOS[audience];
   const verb = audience === "host" ? "Hosting" : "Booking";
@@ -1209,21 +1220,24 @@ function howToVideoLinks(audience: "renter" | "host") {
     { label: `${verb} on the app`, note: "about 1 minute", url: links.app },
     { label: `${verb} on the website`, note: "about 1 minute", url: links.web },
   ];
+  const card = (row: (typeof rows)[number]) => {
+    const thumb = youTubeThumbnail(row.url);
+    const picture = thumb
+      ? `<img src="${thumb}" width="250" alt="${escapeHtml(row.label)} (video)" style="display:block; width:100%; max-width:250px; height:auto; border:1px solid ${BORDER}; border-radius:10px;" />`
+      : "";
+    return `<td width="50%" style="padding: 0 6px; vertical-align: top;">
+            <a href="${row.url}" style="text-decoration:none; color:${INK};">
+              ${picture}
+              <div style="padding-top: 8px; font-size: 14px; font-weight: 600; color:${INK};">&#9654; ${escapeHtml(row.label)}</div>
+              <div style="font-size: 12px; color: ${MUTED};">Video, ${escapeHtml(row.note)}</div>
+            </a>
+          </td>`;
+  };
   const html = `
-      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin: 4px 0 8px;">
-        ${rows
-          .map(
-            (row) => `<tr>
-          <td style="padding: 12px 0; border-top: 1px solid ${BORDER};">
-            <span style="font-weight: 600;">${escapeHtml(row.label)}</span><br />
-            <span style="font-size: 13px; color: ${MUTED};">Video, ${escapeHtml(row.note)}</span>
-          </td>
-          <td style="padding: 12px 0; border-top: 1px solid ${BORDER}; text-align: right; white-space: nowrap;">
-            <a href="${row.url}" style="display:inline-block; padding: 9px 18px; font-size: 13px; font-weight: 600; color: #ffffff; background-color: ${BRAND}; text-decoration: none; border-radius: 8px;">Watch</a>
-          </td>
-        </tr>`,
-          )
-          .join("\n        ")}
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin: 8px 0 12px;">
+        <tr>
+          ${rows.map(card).join("\n          ")}
+        </tr>
       </table>`;
   const text = rows.map((row) => `${row.label}: ${row.url}`).join("\n");
   return { html, text };
