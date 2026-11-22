@@ -10,6 +10,8 @@ import "server-only";
 //   * A booking becomes payable the day after the car comes back, provided it was
 //     paid for, was not refunded, and has no open dispute.
 //   * A booking can be paid out once. The database enforces it (unique index).
+//   * Cars on an account marked `app_metadata.hayame_fleet` belong to Hayame: their
+//     bookings are Hayame's revenue and are never owed or paid out.
 
 const PAYSTACK_BASE = "https://api.paystack.co";
 
@@ -323,6 +325,31 @@ export function hostShare(booking: BookingMoney) {
   return { gross, commission, net: round2(gross - commission) };
 }
 
+/**
+ * Hosts whose cars Hayame itself owns. An admin marks the account with
+ * `app_metadata.hayame_fleet = true` on its auth record (only the service role can
+ * write app_metadata). Their bookings are Hayame's own revenue: nothing is owed or
+ * paid out to them.
+ */
+export function isHayameFleetUser(user: { app_metadata?: Record<string, any> | null } | null | undefined) {
+  return user?.app_metadata?.hayame_fleet === true;
+}
+
+export async function hayameFleetHostIds(db: any, hostIds: string[]): Promise<Set<string>> {
+  const fleet = new Set<string>();
+  const unique = [...new Set(hostIds.filter(Boolean))];
+  for (let index = 0; index < unique.length; index += 20) {
+    const chunk = unique.slice(index, index + 20);
+    const users = await Promise.all(
+      chunk.map((id) => db.auth.admin.getUserById(id).then((r: any) => r?.data?.user ?? null).catch(() => null)),
+    );
+    users.forEach((user, i) => {
+      if (isHayameFleetUser(user)) fleet.add(chunk[i]);
+    });
+  }
+  return fleet;
+}
+
 export type EarningState = "paid_out" | "in_progress" | "ready" | "on_hold" | "upcoming";
 
 function todayUtc() {
@@ -565,6 +592,8 @@ export type AccountingBooking = {
   host_gross: number;
   host_commission: number;
   host_net: number;
+  /** The car belongs to Hayame: the host share is Hayame's revenue, not owed to anyone. */
+  hayame_owned: boolean;
   /** Null for refunded bookings: nothing is owed on them. */
   state: EarningState | null;
   payout_id: string | null;
@@ -602,6 +631,8 @@ export type AccountingSnapshot = {
     host_on_hold: number;
     host_upcoming: number;
     transfer_fees: number;
+    /** Rental income from Hayame's own cars (the host share of those bookings). */
+    hayame_fleet_revenue: number;
   };
   hosts: AccountingHost[];
   bookings: AccountingBooking[];
@@ -641,6 +672,7 @@ export async function getAccountingSnapshot(db: any): Promise<AccountingSnapshot
     (itemRows ?? []).map((row: any) => [row.booking_id, { payoutId: row.payout_id, payoutStatus: payoutById.get(row.payout_id)?.status ?? "processing" }]),
   );
   const methodByHost = new Map<string, PayoutMethodRow>((methodRows ?? []).map((row: any) => [row.host_id, row as PayoutMethodRow]));
+  const fleet = await hayameFleetHostIds(db, [...(cars as any[]).map((car) => car.owner_id), ...methodByHost.keys()]);
 
   const disputed = new Set<string>();
   const { data: disputeRows } = await db.from("disputes").select("booking_id,status").limit(5000);
@@ -666,6 +698,7 @@ export async function getAccountingSnapshot(db: any): Promise<AccountingSnapshot
   const totals: AccountingSnapshot["totals"] = {
     collected: 0, refunded: 0, service_fees: 0, host_commission: 0, paystack_fees_estimate: 0, deposits_held: 0,
     host_earned: 0, host_paid: 0, host_in_progress: 0, host_ready: 0, host_on_hold: 0, host_upcoming: 0, transfer_fees: 0,
+    hayame_fleet_revenue: 0,
   };
   const hosts = new Map<string, AccountingHost>();
   const hostEntry = (id: string) => {
@@ -689,6 +722,7 @@ export async function getAccountingSnapshot(db: any): Promise<AccountingSnapshot
   for (const booking of bookings) {
     const car = carById.get(booking.car_id);
     const hostId: string | null = car?.owner_id ?? null;
+    const hayameOwned = Boolean(hostId && fleet.has(hostId));
     const collected = round2(Number(booking.total_price ?? 0));
     const share = hostShare(booking);
     const refunded = booking.payment_status === "refunded";
@@ -702,7 +736,12 @@ export async function getAccountingSnapshot(db: any): Promise<AccountingSnapshot
       totals.collected = round2(totals.collected + collected);
       totals.paystack_fees_estimate = round2(totals.paystack_fees_estimate + paystackFeeEstimate(booking, collected));
     }
-    if (counts && state) {
+    if (counts && state && hayameOwned) {
+      // Hayame's own car: the whole rental is Hayame's; no host is owed anything.
+      totals.service_fees = round2(totals.service_fees + Number(booking.platform_fee ?? 0));
+      totals.hayame_fleet_revenue = round2(totals.hayame_fleet_revenue + share.gross);
+      if (state === "upcoming" || state === "on_hold") totals.deposits_held = round2(totals.deposits_held + Number(booking.deposit_amount ?? 0));
+    } else if (counts && state) {
       totals.service_fees = round2(totals.service_fees + Number(booking.platform_fee ?? 0));
       totals.host_commission = round2(totals.host_commission + share.commission);
       totals.host_earned = round2(totals.host_earned + share.net);
@@ -733,15 +772,16 @@ export async function getAccountingSnapshot(db: any): Promise<AccountingSnapshot
       service_fee: round2(Number(booking.platform_fee ?? 0)),
       deposit: round2(Number(booking.deposit_amount ?? 0)),
       paystack_fee_estimate: refunded ? 0 : paystackFeeEstimate(booking, collected),
-      host_gross: share.gross,
-      host_commission: share.commission,
-      host_net: share.net,
+      host_gross: hayameOwned ? 0 : share.gross,
+      host_commission: hayameOwned ? 0 : share.commission,
+      host_net: hayameOwned ? 0 : share.net,
+      hayame_owned: hayameOwned,
       state,
       payout_id: item?.payoutId ?? null,
     });
   }
   // Hosts who have set a payout account but have no paid trips yet still show up.
-  for (const hostId of methodByHost.keys()) hostEntry(hostId);
+  for (const hostId of methodByHost.keys()) if (!fleet.has(hostId)) hostEntry(hostId);
   for (const payout of payoutRows ?? []) {
     if (payout.status === "paid" || payout.status === "processing") totals.transfer_fees = round2(totals.transfer_fees + Number(payout.transfer_fee ?? 0));
   }
@@ -781,6 +821,9 @@ export async function payHost(
     expectedAmount: number;
   },
 ): Promise<PayHostResult> {
+  if ((await hayameFleetHostIds(db, [params.hostId])).has(params.hostId)) {
+    return { ok: false, reason: "This account's cars belong to Hayame, so its bookings are Hayame's revenue. Nothing is paid out to it." };
+  }
   const method = await getPayoutMethod(db, params.hostId);
   if (!method.available) return { ok: false, reason: "The payout tables have not been created yet. Run db/patch_host_payouts.sql." };
   if (!method.row) return { ok: false, reason: "This host has not said where they want to be paid." };

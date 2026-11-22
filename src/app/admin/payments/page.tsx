@@ -443,7 +443,7 @@ export default async function AdminPaymentsPage({
       {offlineAll.length > 0 ? (
         <Panel
           title={`Paid outside the app, ${periodLabel}`}
-          description="Bookings paid by bank transfer or another way Paystack does not see, recorded by an admin. They count in the dashboard, accounting and host earnings like any other paid booking."
+          description="Bookings paid by bank transfer or another way Paystack does not see, recorded by an admin. They count in the dashboard and accounting like any other paid booking."
         >
           <dl className="grid gap-2 text-sm sm:grid-cols-3 sm:gap-6">
             <Row label={`Bookings (${offlineKept.length})`} value={cedis(offlineKept.reduce((total, row) => total + row.total, 0))} strong />

@@ -264,8 +264,9 @@ export default async function AccountingPage({ searchParams }: { searchParams: P
   const snapshot = await getAccountingSnapshot(db);
   const totals = snapshot.totals;
   const owedNow = totals.host_ready + totals.host_on_hold + totals.host_in_progress;
-  // What Hayame keeps once hosts, Paystack and transfer charges are paid.
-  const margin = totals.service_fees + totals.host_commission - totals.paystack_fees_estimate - totals.transfer_fees;
+  // What Hayame keeps once hosts, Paystack and transfer charges are paid. Rentals of
+  // Hayame's own cars are all Hayame's.
+  const margin = totals.service_fees + totals.host_commission + totals.hayame_fleet_revenue - totals.paystack_fees_estimate - totals.transfer_fees;
 
   let balance: number | null = null;
   let lastSettlement: { date: string | null; amount: number | null } | null = null;
@@ -316,7 +317,7 @@ export default async function AccountingPage({ searchParams }: { searchParams: P
         <Tile label="Owed after upcoming trips" value={cedis(totals.host_upcoming)} hint="Becomes payable the day after each trip ends" />
         <Tile label="Hayame service fees" value={cedis(totals.service_fees)} hint={hostCommissionPercent() > 0 ? `Plus host commission: ${cedis(totals.host_commission)}` : "Host commission is 0%"} />
         <Tile label="Paystack charges (estimate)" value={cedis(totals.paystack_fees_estimate)} hint={`${PAYSTACK_FEE_PERCENT}% of what was collected. Exact figures are on the Payments page.`} />
-        <Tile label="Hayame keeps (estimate)" value={cedis(margin)} hint="Service fees less Paystack and transfer charges" />
+        <Tile label="Hayame keeps (estimate)" value={cedis(margin)} hint={totals.hayame_fleet_revenue > 0 ? `Service fees and ${cedis(totals.hayame_fleet_revenue)} from Hayame's own cars, less Paystack and transfer charges` : "Service fees less Paystack and transfer charges"} />
         <Tile label="Deposits being held" value={cedis(totals.deposits_held)} hint="Returned to renters after their trips" />
       </div>
 
@@ -411,7 +412,7 @@ export default async function AccountingPage({ searchParams }: { searchParams: P
       ) : null}
 
       {tab === "bookings" ? (
-        <Panel title={`Every paid booking (${snapshot.bookings.length})`} description="What the renter paid and how it splits. Host earns = rental + their insurance, delivery and outside-region charges.">
+        <Panel title={`Every paid booking (${snapshot.bookings.length})`} description="What the renter paid and how it splits. Host earns = rental + their insurance, delivery and outside-region charges. On Hayame's own cars the whole rental is Hayame's.">
           <div className="overflow-x-auto">
             <table className="w-full min-w-[980px] text-left text-sm">
               <thead className="text-xs uppercase tracking-wide text-gray-500">
@@ -432,9 +433,11 @@ export default async function AccountingPage({ searchParams }: { searchParams: P
                     <td className="py-2 pr-3 text-right">{cedis(line.service_fee)}</td>
                     <td className="py-2 pr-3 text-right">{cedis(line.deposit)}</td>
                     <td className="py-2 pr-3 text-right">{cedis(line.paystack_fee_estimate)}</td>
-                    <td className="py-2 pr-3 text-right font-semibold">{line.state ? cedis(line.host_net) : "N/A"}</td>
+                    <td className="py-2 pr-3 text-right font-semibold">{line.hayame_owned ? <span className="text-xs font-semibold text-gray-500">Hayame&apos;s car</span> : line.state ? cedis(line.host_net) : "N/A"}</td>
                     <td className="py-2">
-                      {line.state ? (
+                      {line.state && line.hayame_owned ? (
+                        <span className="rounded-full bg-[#0A2B54]/10 px-2 py-1 text-xs font-semibold text-[#0A2B54]">Hayame revenue</span>
+                      ) : line.state ? (
                         <span className={`rounded-full px-2 py-1 text-xs font-semibold ${STATE_LABEL[line.state].className}`}>{STATE_LABEL[line.state].label}</span>
                       ) : (
                         <span className="rounded-full bg-gray-100 px-2 py-1 text-xs font-semibold text-gray-700">{line.payment_status === "refunded" ? "Refunded" : line.status}</span>
