@@ -40,8 +40,8 @@ export async function GET(req: Request) {
           ...snapshot.payouts.map((p: any) => [p.created_at, p.host_name, p.amount, p.transfer_fee, p.status, p.channel, p.provider_name, p.account_number, p.account_name, p.reference, p.external_reference, p.created_by, p.note, p.failure_reason]),
         ]
       : [
-          ["Booking", "Paid at (GMT)", "Paystack reference", "Renter", "Host", "Car", "Trip start", "Trip end", "Booking status", "Payment status", "Collected GHS", "Service fee GHS", "Deposit GHS", "Paystack charge (estimate) GHS", "Host gross GHS", "Host commission GHS", "Host earns GHS", "Payout state", "Payout id"],
-          ...snapshot.bookings.map((b) => [b.id, b.paid_at, b.payment_reference, b.renter_name, b.host_name, b.car_title, b.start_date, b.end_date, b.status, b.payment_status, b.collected, b.service_fee, b.deposit, b.paystack_fee_estimate, b.host_gross, b.host_commission, b.state ? b.host_net : 0, b.state ?? "", b.payout_id]),
+          ["Booking", "Paid at (GMT)", "Paystack reference", "Renter", "Host", "Car", "Trip start", "Trip end", "Booking status", "Payment status", "Collected GHS", "Service fee GHS", "Deposit GHS", "Paystack charge (estimate) GHS", "Host gross GHS", "Host commission GHS", "Host earns GHS", "Hayame-owned car", "Payout state", "Payout id"],
+          ...snapshot.bookings.map((b) => [b.id, b.paid_at, b.payment_reference, b.renter_name, b.host_name, b.car_title, b.start_date, b.end_date, b.status, b.payment_status, b.collected, b.service_fee, b.deposit, b.paystack_fee_estimate, b.host_gross, b.host_commission, b.state ? b.host_net : 0, b.hayame_owned ? "Yes" : "No", b.hayame_owned && b.state ? "hayame_revenue" : (b.state ?? ""), b.payout_id]),
         ];
 
   await logAdminAction({ action: "accounting.exported", summary: `Exported the ${type} accounts (${rows.length - 1} rows)`, metadata: { type, rows: rows.length - 1 } });
