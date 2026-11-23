@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { Navbar } from "@/components/navbar";
+import { AndroidAppNudge } from "@/components/android-app-nudge";
 import { Footer } from "@/components/footer";
 import { SiteChrome } from "@/components/site-chrome";
 import { NavigationLoader } from "@/components/navigation-loader";
@@ -103,6 +104,7 @@ export default function RootLayout({
         <MessagingProvider>
           <div className="flex min-h-screen flex-col">
             <SiteChrome>
+              <AndroidAppNudge />
               <Navbar />
             </SiteChrome>
             <Suspense fallback={null}>
