@@ -1,5 +1,5 @@
 {
-  "name": "Hayame 2.0",
+  "name": "Hayame",
   "short_name": "Hayame",
   "icons": [
     {
@@ -17,5 +17,5 @@
   ],
   "theme_color": "#0e86d4",
   "background_color": "#fafafa",
-  "display": "standalone"
+  "display": "browser"
 }

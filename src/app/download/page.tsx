@@ -299,8 +299,10 @@ export default function DownloadPage() {
               Installing the Android beta
             </h2>
             <p className="mt-3 max-w-lg text-sm leading-6 !text-white/65 sm:text-base">
-              The Android app downloads directly as a 50 MB APK. Your phone may
-              ask you to allow installs from your browser before opening it.
+              The Android app downloads directly as an APK of about 40 MB. Your
+              phone may ask you to allow installs from your browser before
+              opening it. Chrome&apos;s &ldquo;Install app&rdquo; or &ldquo;Add to Home
+              screen&rdquo; only saves the website, not the app.
             </p>
           </div>
           <div className="p-6 sm:p-10">
