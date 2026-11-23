@@ -190,6 +190,12 @@ export async function listPaystackTransactions(params: {
   };
 }
 
+/** One payment by its reference, as Paystack has it now (read-only verify). */
+export async function getPaystackTransaction(reference: string) {
+  const { data } = await paystackGet<any>(`/transaction/verify/${encodeURIComponent(reference)}`);
+  return data ? normalizeTransaction(data) : null;
+}
+
 /**
  * Every transaction in a period, up to `maxPages` pages, for period summaries
  * and search. `truncated` is true when the period holds more than was read.

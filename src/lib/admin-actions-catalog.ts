@@ -17,6 +17,7 @@ export const ACTION_CATALOG: Record<string, { label: string; severity: AdminSeve
   "admin.reactivated": { label: "Reactivated an admin", severity: "critical" },
   host_id_viewed: { label: "Opened a host ID document", severity: "info" },
   renter_id_viewed: { label: "Opened a renter's verification photo", severity: "info" },
+  booking_chat_viewed: { label: "Read the chat on a booking", severity: "info" },
   renter_verification_approved: { label: "Approved a renter verification", severity: "important" },
   renter_verification_rejected: { label: "Rejected a renter verification", severity: "important" },
   listing_edited_by_admin: { label: "Edited a listing as admin", severity: "important" },
