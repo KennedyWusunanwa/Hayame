@@ -6,9 +6,13 @@ import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { getRequestUser } from "@/lib/supabase/request-auth";
 import { initializePaystackTransaction } from "@/lib/paystack";
 import {
+  ACCRA_ONLY_MESSAGE,
+  SAME_DAY_PICKUP_MESSAGE,
+  carAllowsOutsideAccra,
   isLocationOutsideAccra,
   isOutsideListingRegion,
   minimumTripNights,
+  pickupTooSoon,
 } from "@/lib/utils";
 import { failJson } from "@/lib/api-errors";
 
@@ -125,7 +129,7 @@ export async function POST(req: Request) {
     const { data: car, error: carError } = await db
       .from("cars")
       .select(
-        "id,title,daily_price,owner_id,is_available,approval_status,region,outside_accra_fee,delivery_fee,insurance_fee,deposit_amount,allow_one_day_booking,min_trip_days",
+        "id,title,daily_price,owner_id,is_available,approval_status,region,outside_accra_fee,delivery_fee,insurance_fee,deposit_amount,allow_one_day_booking,min_trip_days,allow_outside_accra",
       )
       .eq("id", booking.car_id)
       .single();
@@ -172,6 +176,19 @@ export async function POST(req: Request) {
       typeof booking.trip_outside_accra === "boolean"
         ? booking.trip_outside_accra
         : isLocationOutsideAccra({ region: tripUseRegion, city: tripUseCity });
+    // Checked again before any money is taken (the hold checked them first).
+    if (tripOutsideAccra && !carAllowsOutsideAccra(car)) {
+      return NextResponse.json(
+        { message: ACCRA_ONLY_MESSAGE, code: "accra_only" },
+        { status: 400 },
+      );
+    }
+    if (pickupTooSoon(String(booking.start_date ?? ""))) {
+      return NextResponse.json(
+        { message: SAME_DAY_PICKUP_MESSAGE, code: "pickup_too_soon" },
+        { status: 400 },
+      );
+    }
     const tripOutsideListingRegion =
       typeof booking.trip_outside_listing_region === "boolean"
         ? booking.trip_outside_listing_region

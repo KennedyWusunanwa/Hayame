@@ -54,6 +54,35 @@ export function tripDaysLabel(days: number) {
   return `${days} day${days === 1 ? "" : "s"}`;
 }
 
+/**
+ * Trips start tomorrow at the earliest: hosts need a day to prepare the car.
+ * Ghana is on GMT all year, so the UTC date is the Ghana date.
+ */
+export function earliestPickupDate(now = new Date()) {
+  const date = new Date(now.getTime());
+  date.setUTCHours(0, 0, 0, 0);
+  date.setUTCDate(date.getUTCDate() + 1);
+  return date.toISOString().slice(0, 10);
+}
+
+export const SAME_DAY_PICKUP_MESSAGE =
+  "Trips start from tomorrow at the earliest. Pick a later pick-up date.";
+
+/** True when the pick-up date is today or earlier. */
+export function pickupTooSoon(startDate: string, now = new Date()) {
+  return String(startDate ?? "").slice(0, 10) < earliestPickupDate(now);
+}
+
+export const ACCRA_ONLY_MESSAGE =
+  "This car can only be used within Greater Accra. Choose a trip area in Greater Accra.";
+
+/** Hosts can keep a listing within Greater Accra (`allow_outside_accra` false). */
+export function carAllowsOutsideAccra(
+  car?: { allow_outside_accra?: boolean | null } | null,
+) {
+  return car?.allow_outside_accra !== false;
+}
+
 function normalizeLocationToken(value?: string | null) {
   return (value ?? "").toString().trim().toLowerCase().replace(/\s+/g, " ");
 }

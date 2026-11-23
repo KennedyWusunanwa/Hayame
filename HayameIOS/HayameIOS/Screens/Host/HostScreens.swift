@@ -883,6 +883,7 @@ struct ListingEditorScreen: View {
                     deliveryAvailable: car.deliveryAvailable,
                     allowOneDayBooking: car.minimumTripDays == 1,
                     savedMinTripDays: car.minimumTripDays,
+                    savedAllowOutsideAccra: car.allowOutsideAccra,
                     withDriver: car.withDriver,
                     airConditioning: car.airConditioning,
                     deliveryFee: car.deliveryAvailable ? car.deliveryFee : 0,
@@ -1117,6 +1118,16 @@ struct ListingEditorScreen: View {
                                 .fill(HayameTheme.cardStroke)
                                 .frame(height: 1)
                             ListingEditorToggleRow(
+                                title: "Allow trips outside Greater Accra",
+                                subtitle: "Off: renters can only use the car within Greater Accra.",
+                                helpTitle: "Trips outside Greater Accra",
+                                helpMessage: "Leave this on if renters may drive the car to other regions. Turn it off to keep the car in Greater Accra: renters can only choose a trip area there, and the listing says so.",
+                                isOn: $draft.allowOutsideAccra
+                            )
+                            Rectangle()
+                                .fill(HayameTheme.cardStroke)
+                                .frame(height: 1)
+                            ListingEditorToggleRow(
                                 title: "Comes with a driver",
                                 subtitle: "You or your chauffeur drives. Tagged \"With driver\".",
                                 helpTitle: "With driver",
@@ -1269,30 +1280,33 @@ struct ListingEditorScreen: View {
                     }
                 }
 
-                ListingEditorSectionCard {
-                    VStack(alignment: .leading, spacing: 16) {
-                        Text("Extra trip rule")
-                            .font(.hayame(size: 15, weight: .bold))
-                            .foregroundStyle(HayameTheme.brandNavy)
+                // The outside-region fee only matters when the car may leave Greater Accra.
+                if draft.allowOutsideAccra {
+                    ListingEditorSectionCard {
+                        VStack(alignment: .leading, spacing: 16) {
+                            Text("Extra trip rule")
+                                .font(.hayame(size: 15, weight: .bold))
+                                .foregroundStyle(HayameTheme.brandNavy)
 
-                        if showOutsideRegionFeeField || draft.outsideAccraFee > 0 {
-                            CurrencyInput(
-                                label: "Outside listing region fee",
-                                value: $draft.outsideAccraFee,
-                                range: 0...3_000,
-                                step: 20,
-                                zeroRendersAsEmpty: true
-                            )
-                            Button {
-                                showOutsideRegionFeeField = false
-                                draft.outsideAccraFee = 0
-                            } label: {
-                                HostChipLabel(title: "Remove outside-region fee", systemImage: "minus", tint: HayameTheme.danger, background: HayameTheme.danger.opacity(0.1))
-                            }
-                            .buttonStyle(HayamePressableStyle(scale: 0.95))
-                        } else {
-                            ListingEditorAddFieldButton(title: "Add outside listing region fee") {
-                                showOutsideRegionFeeField = true
+                            if showOutsideRegionFeeField || draft.outsideAccraFee > 0 {
+                                CurrencyInput(
+                                    label: "Outside listing region fee",
+                                    value: $draft.outsideAccraFee,
+                                    range: 0...3_000,
+                                    step: 20,
+                                    zeroRendersAsEmpty: true
+                                )
+                                Button {
+                                    showOutsideRegionFeeField = false
+                                    draft.outsideAccraFee = 0
+                                } label: {
+                                    HostChipLabel(title: "Remove outside-region fee", systemImage: "minus", tint: HayameTheme.danger, background: HayameTheme.danger.opacity(0.1))
+                                }
+                                .buttonStyle(HayamePressableStyle(scale: 0.95))
+                            } else {
+                                ListingEditorAddFieldButton(title: "Add outside listing region fee") {
+                                    showOutsideRegionFeeField = true
+                                }
                             }
                         }
                     }
@@ -1470,10 +1484,11 @@ struct ListingEditorScreen: View {
                         draft.instantBook ? "Instant Book enabled" : "Instant Book off",
                         draft.deliveryAvailable ? "Delivery enabled" : "Delivery off",
                         draft.minTripDays == 1 ? "1-day trips allowed" : "\(draft.minTripDays)-day minimum trip",
+                        draft.allowOutsideAccra ? nil : "Within Greater Accra only",
                         draft.withDriver ? "Comes with a driver" : "Self-drive",
                         draft.airConditioning ? "Air conditioning included" : "Air conditioning off",
                         draft.cancellationPolicy
-                    ]
+                    ].compactMap { $0 }
                 )
 
                 ListingEditorSectionCard {

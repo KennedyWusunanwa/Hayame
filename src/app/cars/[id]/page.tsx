@@ -110,6 +110,7 @@ type CarDetail = {
   delivery_available?: boolean | null;
   allow_one_day_booking?: boolean | null;
   min_trip_days?: number | null;
+  allow_outside_accra?: boolean | null;
   with_driver?: boolean | null;
   delivery_fee?: number | null;
   insurance_fee?: number | null;
@@ -231,6 +232,11 @@ export default async function CarDetailPage({ params }: PageProps) {
       label: "Minimum trip",
       value: tripDaysLabel(minimumTripNights(car)),
       icon: detailIcons.minimumTrip,
+    },
+    {
+      label: "Where it can go",
+      value: car.allow_outside_accra === false ? "Within Greater Accra only" : "Anywhere in Ghana",
+      icon: detailIcons.location,
     },
     {
       label: "Driver",
@@ -431,6 +437,7 @@ export default async function CarDetailPage({ params }: PageProps) {
                 deliveryAvailable={car.delivery_available}
                 allowOneDayBooking={car.allow_one_day_booking}
                 minTripDays={car.min_trip_days}
+                allowOutsideAccra={car.allow_outside_accra}
                 deliveryFee={car.delivery_fee}
                 insuranceFee={car.insurance_fee}
                 depositAmount={car.deposit_amount}
@@ -803,6 +810,7 @@ function mapCar(data: SupabaseCar): CarDetail {
     delivery_available: (data as any).delivery_available ?? false,
     allow_one_day_booking: (data as any).allow_one_day_booking ?? false,
     min_trip_days: (data as any).min_trip_days ?? null,
+    allow_outside_accra: (data as any).allow_outside_accra ?? true,
     with_driver: (data as any).with_driver ?? false,
     delivery_fee:
       typeof (data as any).delivery_fee === "number"

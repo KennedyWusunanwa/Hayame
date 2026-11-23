@@ -118,6 +118,8 @@ export default async function AdminEditCarPage({ params }: PageProps) {
                 (car as any).allow_one_day_booking ?? false,
               min_trip_days:
                 (car as any).min_trip_days ?? undefined,
+              allow_outside_accra:
+                (car as any).allow_outside_accra ?? true,
               with_driver: (car as any).with_driver ?? false,
               air_conditioning: (car as any).air_conditioning ?? false,
               delivery_fee: Number((car as any).delivery_fee ?? 0),

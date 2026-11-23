@@ -367,6 +367,7 @@ const TRACKED_LISTING_FIELDS: TrackedField[] = [
   { key: "delivery_available", label: "Delivery", kind: "bool" },
   { key: "allow_one_day_booking", label: "1-day bookings", kind: "bool" },
   { key: "min_trip_days", label: "Minimum trip (days)" },
+  { key: "allow_outside_accra", label: "Trips outside Greater Accra", kind: "bool" },
   { key: "with_driver", label: "Comes with a driver", kind: "bool" },
   { key: "air_conditioning", label: "Air conditioning", kind: "bool" },
   { key: "delivery_fee", label: "Delivery fee", kind: "money" },

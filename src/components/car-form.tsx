@@ -117,6 +117,7 @@ export function CarForm({
       instant_book: false,
       delivery_available: false,
       allow_one_day_booking: false,
+      allow_outside_accra: true,
       with_driver: false,
       air_conditioning: false,
       cancellation_policy: "moderate",
@@ -541,6 +542,22 @@ export function CarForm({
             <input
               type="checkbox"
               className="mt-0.5 h-4 w-4 rounded border-border"
+              {...register("allow_outside_accra")}
+            />
+            <span>
+              <span className="block text-sm font-semibold text-foreground">
+                Allow trips outside Greater Accra
+              </span>
+              <span className="block text-xs text-gray-600">
+                When off, renters can only use the car within Greater Accra and
+                cannot book a trip to another region.
+              </span>
+            </span>
+          </label>
+          <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-border bg-white p-3">
+            <input
+              type="checkbox"
+              className="mt-0.5 h-4 w-4 rounded border-border"
               {...register("with_driver")}
             />
             <span>
@@ -791,11 +808,13 @@ export function CarForm({
             type="number"
             min={0}
             placeholder="0"
+            disabled={watch("allow_outside_accra") === false}
             {...register("outside_accra_fee", optionalNumberField)}
           />
           <p className="text-xs text-gray-500">
-            Added automatically when the renter selects a trip use location
-            outside your listing region.
+            {watch("allow_outside_accra") === false
+              ? "Not used: this car stays within Greater Accra."
+              : "Added automatically when the renter selects a trip use location outside your listing region."}
           </p>
         </div>
       </div>

@@ -175,6 +175,8 @@ data class CarDto(
     val allow_one_day_booking: Boolean? = null,
     /** Shortest trip the host accepts, in days (1-30). Missing on older server data. */
     val min_trip_days: Int? = null,
+    /** False when the host keeps the car within Greater Accra. Missing means allowed. */
+    val allow_outside_accra: Boolean? = null,
     /** The host or their chauffeur drives; guests do not self-drive. */
     val with_driver: Boolean? = null,
     val air_conditioning: Boolean? = null,
@@ -204,6 +206,9 @@ data class CarDto(
     val minimumTripDays: Int
         get() = min_trip_days?.takeIf { it >= 1 }?.coerceAtMost(30)
             ?: if (allow_one_day_booking == true) 1 else 2
+
+    /** Whether renters may take the car outside Greater Accra (missing means yes). */
+    val allowsOutsideAccra: Boolean get() = allow_outside_accra != false
 }
 
 @Serializable

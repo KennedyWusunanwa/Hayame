@@ -343,6 +343,8 @@ struct Car: Identifiable, Hashable {
     /// servers that predate the setting; `minimumTripDays` then falls back
     /// to the 1-day switch.
     var minTripDays: Int? = nil
+    /// False when the host only lets renters use the car within Greater Accra.
+    var allowOutsideAccra: Bool = true
     /// The host or their chauffeur drives; guests do not self-drive.
     var withDriver: Bool = false
     var airConditioning: Bool
@@ -367,6 +369,23 @@ extension Car {
     /// "1 day" or "N days" for the listing's minimum trip.
     var minimumTripLabel: String {
         minimumTripDays == 1 ? "1 day" : "\(minimumTripDays) days"
+    }
+
+    /// The trip region every listing's area rule is written against.
+    static let greaterAccraRegion = "Greater Accra Region"
+
+    /// Regions a renter may pick for the trip: any region, or Greater Accra
+    /// alone when the host keeps the car there.
+    func allowedTripRegions(including current: String) -> [String] {
+        allowOutsideAccra ? MockDataService.regionsIncluding(current) : [Car.greaterAccraRegion]
+    }
+
+    /// The region itself when the host accepts it, otherwise Greater Accra.
+    /// Stops a region chosen earlier (or saved in a draft) from reaching the
+    /// server on a car that has to stay in Greater Accra.
+    func permittedTripRegion(_ region: String) -> String {
+        if allowOutsideAccra || MockDataService.isGreaterAccraRegion(region) { return region }
+        return Car.greaterAccraRegion
     }
 
     /// Quick-pick trip lengths: the listing's minimum first, then longer
@@ -597,6 +616,8 @@ struct ListingDraft: Hashable, Codable {
     /// Optional so drafts saved by older builds (which have no such key) still
     /// decode. Read and write it through `minTripDays`.
     var savedMinTripDays: Int? = nil
+    /// Optional for the same reason; read and write it through `allowOutsideAccra`.
+    var savedAllowOutsideAccra: Bool? = nil
     var withDriver: Bool = false
     var airConditioning: Bool = true
     var deliveryFee: Int = 0
@@ -619,6 +640,12 @@ extension ListingDraft {
             savedMinTripDays = value
             allowOneDayBooking = value == 1
         }
+    }
+
+    /// Whether renters may take the car outside Greater Accra. On by default.
+    var allowOutsideAccra: Bool {
+        get { savedAllowOutsideAccra ?? true }
+        set { savedAllowOutsideAccra = newValue }
     }
 }
 
