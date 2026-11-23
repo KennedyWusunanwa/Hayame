@@ -424,7 +424,7 @@ export default async function CarDetailPage({ params }: PageProps) {
             />
           </div>
           <div className="order-3 lg:order-none">
-            <AvailabilityPreview carId={car.id} />
+            <AvailabilityPreview carId={car.id} minNights={minimumTripNights(car)} />
           </div>
           <div className="order-4 lg:order-none">
             <div id="booking-widget">

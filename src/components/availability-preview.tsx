@@ -5,9 +5,12 @@ import { addDays, format } from "date-fns";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { friendlyError } from "@/lib/client-errors";
+import { earliestPickupDate } from "@/lib/utils";
 
 type Props = {
   carId: string;
+  /** The listing's shortest trip, so the suggested range is one it accepts. */
+  minNights?: number;
 };
 
 type AvailabilityResult = {
@@ -15,11 +18,12 @@ type AvailabilityResult = {
   blockedDates?: string[];
 };
 
-export function AvailabilityPreview({ carId }: Props) {
-  const today = format(new Date(), "yyyy-MM-dd");
-  const [startDate, setStartDate] = useState(today);
+export function AvailabilityPreview({ carId, minNights = 1 }: Props) {
+  // Trips start tomorrow at the earliest, so the preview does too.
+  const firstPickup = earliestPickupDate();
+  const [startDate, setStartDate] = useState(firstPickup);
   const [endDate, setEndDate] = useState(
-    format(addDays(new Date(), 1), "yyyy-MM-dd"),
+    format(addDays(new Date(`${firstPickup}T00:00:00`), Math.max(1, minNights)), "yyyy-MM-dd"),
   );
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<AvailabilityResult | null>(null);
@@ -58,6 +62,7 @@ export function AvailabilityPreview({ carId }: Props) {
           <Input
             type="date"
             value={startDate}
+            min={firstPickup}
             onChange={(e) => setStartDate(e.target.value)}
           />
         </div>
