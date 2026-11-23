@@ -148,6 +148,7 @@ import com.hayame.app.ui.navigation.NavRoutes
 import com.hayame.app.ui.state.UiState
 import com.hayame.app.ui.theme.LocalHayameColors
 import com.hayame.app.ui.viewmodel.AppViewModel
+import com.hayame.app.ui.reference.AndroidReferenceData
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -185,8 +186,8 @@ fun BookingScreen(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
-    var startDate by remember(carId) { mutableStateOf(LocalDate.now()) }
-    var endDate by remember(carId) { mutableStateOf(LocalDate.now().plusDays(1)) }
+    var startDate by remember(carId) { mutableStateOf(earliestPickupDate()) }
+    var endDate by remember(carId) { mutableStateOf(earliestPickupDate().plusDays(1)) }
     var blockedBookingDates by remember(carId) { mutableStateOf<Set<LocalDate>>(emptySet()) }
     var selectedQuickDuration by rememberSaveable(carId) { mutableStateOf<Int?>(null) }
     var region by remember(carId) { mutableStateOf("Greater Accra Region") }
@@ -210,6 +211,8 @@ fun BookingScreen(
     // Shortest trip the host accepts. 1 until the car loads so nothing jumps
     // around; the date effects below re-run once the real value is known.
     val minimumNights = (carState as? UiState.Success<CarDto>)?.data?.minimumTripDays ?: 1
+    // The host may keep the car within Greater Accra; then that is the only trip area.
+    val accraOnly = (carState as? UiState.Success<CarDto>)?.data?.allowsOutsideAccra == false
 
     LaunchedEffect(carId) {
         viewModel.loadCarDetail(carId)
@@ -224,7 +227,8 @@ fun BookingScreen(
         currentStep = previousStep
     }
 
-    val regionOptions = remember(locations, region) {
+    val regionOptions = remember(locations, region, accraOnly) {
+        if (accraOnly) return@remember listOf(AndroidReferenceData.defaultRegion)
         buildList {
             add(region)
             locations.keys.filter { it.isNotBlank() }.sorted().forEach(::add)
@@ -244,7 +248,8 @@ fun BookingScreen(
         val car = (carState as? UiState.Success<CarDto>)?.data ?: return@LaunchedEffect
         if (initialized) return@LaunchedEffect
         val draft = bookingDraft?.takeIf { it.carId == carId }
-        startDate = parseApiDate(draft?.startDate) ?: LocalDate.now()
+        // A saved start that is now today or past moves to the earliest pick-up.
+        startDate = parseApiDate(draft?.startDate)?.takeIf { !it.isBefore(earliestPickupDate()) } ?: earliestPickupDate()
         val earliestEnd = startDate.plusDays(car.minimumTripDays.toLong())
         endDate = parseApiDate(draft?.endDate)?.takeIf { !it.isBefore(earliestEnd) } ?: earliestEnd
         region = draft?.region?.takeIf { it.isNotBlank() } ?: (car.region ?: region)
@@ -293,9 +298,9 @@ fun BookingScreen(
     }
 
     LaunchedEffect(startDate, blockedBookingDates, minimumNights) {
-        if (blockedBookingDates.isNotEmpty() && !isBookableStartDate(startDate, blockedBookingDates, minimumNights)) {
+        if ((blockedBookingDates.isNotEmpty() || startDate.isBefore(earliestPickupDate())) && !isBookableStartDate(startDate, blockedBookingDates, minimumNights)) {
             nextBookableStartDate(
-                from = if (startDate.isBefore(LocalDate.now())) LocalDate.now() else startDate,
+                from = maxOf(startDate, earliestPickupDate()),
                 duration = minimumNights,
                 blockedDates = blockedBookingDates,
             )?.let { adjustedStart ->
@@ -320,6 +325,13 @@ fun BookingScreen(
             if (endDate != startDate.plusDays(duration.toLong())) {
                 selectedQuickDuration = null
             }
+        }
+    }
+
+    LaunchedEffect(accraOnly, region) {
+        // A saved or stale area outside Greater Accra cannot be booked on this car.
+        if (accraOnly && !isGreaterAccraRegion(region)) {
+            region = AndroidReferenceData.defaultRegion
         }
     }
 
@@ -559,6 +571,15 @@ fun BookingScreen(
                     paymentMessage = "Select your trip region to continue."
                     return
                 }
+                if (accraOnly && !isGreaterAccraRegion(normalizedRegion)) {
+                    region = AndroidReferenceData.defaultRegion
+                    paymentMessage = ACCRA_ONLY_ERROR
+                    return
+                }
+                if (startDate.isBefore(earliestPickupDate())) {
+                    paymentMessage = SAME_DAY_PICKUP_ERROR
+                    return
+                }
                 if (normalizedCity.isBlank()) {
                     paymentMessage = "Select your trip city to continue."
                     return
@@ -711,7 +732,9 @@ fun BookingScreen(
             fun handlePrimaryAction() {
                 when (currentStep) {
                     CheckoutStep.TRIP_DETAILS -> {
-                        if (!endDate.isAfter(startDate)) {
+                        if (startDate.isBefore(earliestPickupDate())) {
+                            fail(SAME_DAY_PICKUP_ERROR)
+                        } else if (!endDate.isAfter(startDate)) {
                             fail("Choose an end date after your start date.")
                         } else {
                             goTo(CheckoutStep.LOCATION)
@@ -723,6 +746,9 @@ fun BookingScreen(
                             fail("Choose pickup or delivery to continue.")
                         } else if (region.trim().isBlank()) {
                             fail("Select your trip region to continue.")
+                        } else if (accraOnly && !isGreaterAccraRegion(region)) {
+                            region = AndroidReferenceData.defaultRegion
+                            fail(ACCRA_ONLY_ERROR)
                         } else if (city.trim().isBlank()) {
                             fail("Select your trip city to continue.")
                         } else if (selectedTripMode == CheckoutTripMode.DELIVERY && deliveryAddress.trim().length < 6) {
@@ -829,10 +855,15 @@ fun BookingScreen(
                                                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                             ) {
-                                                val quickPicks = listOf(2 to "2 days", 3 to "3 days", 5 to "5 days", 7 to "1 week")
-                                                (if (car.allow_one_day_booking == true) listOf(1 to "1 day") + quickPicks else quickPicks).forEach { (days, label) ->
+                                                // Start at the listing's minimum; never offer a shorter trip.
+                                                val minimumDays = car.minimumTripDays
+                                                quickTripDurations(
+                                                    minimumDays = minimumDays,
+                                                    ladder = listOf(2, 3, 5, 7, 14, 21, 30),
+                                                    count = if (minimumDays == 1) 5 else 4,
+                                                ).forEach { days ->
                                                     BookingChoiceChip(
-                                                        label = label,
+                                                        label = tripLengthLabel(days),
                                                         selected = selectedQuickDuration == days,
                                                     ) {
                                                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -979,6 +1010,13 @@ fun BookingScreen(
                                                 options = regionOptions,
                                                 onSelected = { region = it },
                                             )
+                                            if (accraOnly) {
+                                                Text(
+                                                    text = ACCRA_ONLY_NOTE,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = LocalHayameColors.current.mutedText,
+                                                )
+                                            }
                                             SelectionField(
                                                 selected = city,
                                                 placeholder = "City",
@@ -1229,7 +1267,7 @@ fun BookingScreen(
                     AvailabilityCalendarDialog(
                         title = if (isStart) "Choose pick-up date" else "Choose return date",
                         selectedDate = if (isStart) startDate else endDate,
-                        minimumDate = if (isStart) LocalDate.now() else startDate.plusDays(minimumNights.toLong()),
+                        minimumDate = if (isStart) earliestPickupDate() else startDate.plusDays(minimumNights.toLong()),
                         blockedDates = blockedBookingDates,
                         selectionRange = startDate..endDate,
                         canSelectDate = { candidate ->
@@ -2680,3 +2718,24 @@ private fun SuccessStepNode(label: String, done: Boolean, current: Boolean, alph
         )
     }
 }
+
+/**
+ * Trip lengths offered as one-tap chips for a listing: the host's minimum first,
+ * then the longer steps from [ladder], [count] in all. Nothing shorter than the
+ * minimum is offered, so a tap never picks a trip the server would refuse.
+ */
+internal fun quickTripDurations(minimumDays: Int, ladder: List<Int>, count: Int): List<Int> {
+    val minimum = minimumDays.coerceIn(1, 30)
+    return (listOf(minimum) + ladder.filter { it > minimum }).take(count)
+}
+
+/** "1 day", "5 days", "1 week", "2 weeks", "30 days". */
+internal fun tripLengthLabel(days: Int): String = when {
+    days == 1 -> "1 day"
+    days == 7 -> "1 week"
+    days % 7 == 0 && days <= 28 -> "${days / 7} weeks"
+    else -> "$days days"
+}
+
+/** How a listing's minimum trip reads to renters and hosts: "1 day", "3 days". */
+internal fun minimumTripLabel(days: Int): String = if (days == 1) "1 day" else "$days days"

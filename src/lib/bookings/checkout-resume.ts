@@ -3,7 +3,14 @@ import "server-only";
 import { addMinutes, differenceInCalendarDays } from "date-fns";
 import { POST as finalizePaystackBooking } from "@/app/api/bookings/paystack/route";
 import { verifyPaystackTransaction } from "@/lib/paystack";
-import { isOutsideListingRegion } from "@/lib/utils";
+import {
+  ACCRA_ONLY_MESSAGE,
+  SAME_DAY_PICKUP_MESSAGE,
+  carAllowsOutsideAccra,
+  isLocationOutsideAccra,
+  isOutsideListingRegion,
+  pickupTooSoon,
+} from "@/lib/utils";
 import { COVER_FIRST } from "@/lib/car-photos";
 
 // Resumable checkout.
@@ -30,7 +37,7 @@ export const BOOKING_CHECKOUT_SELECT =
   "id,car_id,renter_id,start_date,end_date,status,hold_expires_at,trip_use_region,trip_use_city,trip_use_address,delivery_address,delivery_time,contact_phone,delivery_notes,trip_outside_accra,trip_outside_listing_region,outside_accra_surcharge,payment_status,payment_reference,payment_provider,rejection_reason,created_at";
 
 export const CAR_CHECKOUT_SELECT =
-  "id,title,daily_price,owner_id,instant_book,is_available,approval_status,city,region,delivery_available,delivery_fee,insurance_fee,deposit_amount,outside_accra_fee,car_photos(url),owner:profiles!cars_owner_id_fkey(id,full_name)";
+  "id,title,daily_price,owner_id,instant_book,is_available,approval_status,city,region,delivery_available,delivery_fee,insurance_fee,deposit_amount,outside_accra_fee,allow_outside_accra,min_trip_days,allow_one_day_booking,car_photos(url),owner:profiles!cars_owner_id_fkey(id,full_name)";
 
 export type CheckoutIssue = { code: string; message: string };
 
@@ -234,6 +241,16 @@ export async function evaluateCheckoutConditions(params: {
     });
   }
   if (
+    !carAllowsOutsideAccra(car) &&
+    (booking.trip_outside_accra === true ||
+      isLocationOutsideAccra({
+        region: booking.trip_use_region,
+        city: booking.trip_use_city,
+      }))
+  ) {
+    issues.push({ code: "accra_only", message: ACCRA_ONLY_MESSAGE });
+  }
+  if (
     String(booking.delivery_address ?? "").trim() &&
     car.delivery_available === false
   ) {
@@ -254,6 +271,11 @@ export async function evaluateCheckoutConditions(params: {
     issues.push({
       code: "dates_past",
       message: "Your start date has already passed. Pick new dates to continue.",
+    });
+  } else if (pickupTooSoon(startDate)) {
+    issues.push({
+      code: "pickup_too_soon",
+      message: SAME_DAY_PICKUP_MESSAGE,
     });
   } else {
     const now = new Date();

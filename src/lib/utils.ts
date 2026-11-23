@@ -28,15 +28,59 @@ export function calculateNights(start?: string | null, end?: string | null) {
   return Math.max(differenceInCalendarDays(new Date(end), new Date(start)), 0);
 }
 
+/** The minimum trip lengths a host can choose for a listing. */
+export const MIN_TRIP_DAY_OPTIONS = [1, 2, 3, 4, 5, 6, 7, 10, 14, 30] as const;
+
 /**
- * Nights a trip must cover on a listing. Hosts opt in to single-day trips per
- * car; everything else keeps the 2-day minimum. The server and all three
- * booking flows read this so they agree.
+ * Days a trip must cover on a listing. Hosts choose it per car
+ * (`min_trip_days`, 1 to 30, db/patch_cars_min_trip_days.sql); rows read before
+ * that column existed fall back to the old rule: 1 day if the host allowed
+ * single-day trips, otherwise 2. The server and all three booking flows read
+ * this so they agree.
  */
 export function minimumTripNights(
-  car?: { allow_one_day_booking?: boolean | null } | null,
+  car?: {
+    allow_one_day_booking?: boolean | null;
+    min_trip_days?: number | string | null;
+  } | null,
 ) {
+  const chosen = Math.round(Number(car?.min_trip_days));
+  if (Number.isFinite(chosen) && chosen >= 1) return Math.min(chosen, 30);
   return car?.allow_one_day_booking ? 1 : 2;
+}
+
+/** "1 day" / "3 days" */
+export function tripDaysLabel(days: number) {
+  return `${days} day${days === 1 ? "" : "s"}`;
+}
+
+/**
+ * Trips start tomorrow at the earliest: hosts need a day to prepare the car.
+ * Ghana is on GMT all year, so the UTC date is the Ghana date.
+ */
+export function earliestPickupDate(now = new Date()) {
+  const date = new Date(now.getTime());
+  date.setUTCHours(0, 0, 0, 0);
+  date.setUTCDate(date.getUTCDate() + 1);
+  return date.toISOString().slice(0, 10);
+}
+
+export const SAME_DAY_PICKUP_MESSAGE =
+  "Trips start from tomorrow at the earliest. Pick a later pick-up date.";
+
+/** True when the pick-up date is today or earlier. */
+export function pickupTooSoon(startDate: string, now = new Date()) {
+  return String(startDate ?? "").slice(0, 10) < earliestPickupDate(now);
+}
+
+export const ACCRA_ONLY_MESSAGE =
+  "This car can only be used within Greater Accra. Choose a trip area in Greater Accra.";
+
+/** Hosts can keep a listing within Greater Accra (`allow_outside_accra` false). */
+export function carAllowsOutsideAccra(
+  car?: { allow_outside_accra?: boolean | null } | null,
+) {
+  return car?.allow_outside_accra !== false;
 }
 
 function normalizeLocationToken(value?: string | null) {

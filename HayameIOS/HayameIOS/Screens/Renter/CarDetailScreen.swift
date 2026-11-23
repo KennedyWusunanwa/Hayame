@@ -14,8 +14,8 @@ struct CarDetailScreen: View {
     let seedCar: Car
 
     @State private var selectedImageIndex = 0
-    @State private var startDate = Date()
-    @State private var endDate = Calendar.current.date(byAdding: .day, value: 1, to: Date()) ?? Date()
+    @State private var startDate = earliestPickupDay()
+    @State private var endDate = bookingAddingDays(1, to: earliestPickupDay())
     @State private var blockedBookingDates: Set<Date> = []
     @State private var selectedQuickDuration: Int?
     @State private var tripUseRegion: String
@@ -43,7 +43,7 @@ struct CarDetailScreen: View {
 
     init(car: Car) {
         self.seedCar = car
-        _tripUseRegion = State(initialValue: MockDataService.normalizedRegion(car.region))
+        _tripUseRegion = State(initialValue: car.permittedTripRegion(MockDataService.normalizedRegion(car.region)))
         _tripUseCity = State(initialValue: car.city)
     }
 
@@ -73,9 +73,9 @@ struct CarDetailScreen: View {
         Calendar.current.date(byAdding: .day, value: car.minimumTripDays, to: startDate) ?? startDate
     }
 
-    /// Quick-pick lengths; a single day is offered only where the host allows it.
+    /// Quick-pick lengths, starting at the host's minimum trip.
     private var quickTripDurations: [Int] {
-        car.allowOneDayBooking ? [1, 2, 5, 7] : [2, 5, 7]
+        car.quickTripDurations(candidates: [2, 5, 7, 14, 21, 30], limit: car.minimumTripDays == 1 ? 4 : 3)
     }
 
     private var subtotal: Int { car.dailyPrice * daysCount }
@@ -311,7 +311,7 @@ struct CarDetailScreen: View {
                 selectedDate: target == .start ? startDate : endDate,
                 selectionRange: startDate...endDate,
                 blockedDates: blockedBookingDates,
-                minimumDate: target == .start ? bookingDay(Date()) : bookingDay(minimumEndDate),
+                minimumDate: target == .start ? earliestPickupDay() : bookingDay(minimumEndDate),
                 canSelectDate: { date in
                     switch target {
                     case .start:
@@ -331,7 +331,8 @@ struct CarDetailScreen: View {
                 city: $tripUseCity,
                 address: $tripUseAddress,
                 listingRegion: car.region,
-                outsideRegionFee: max(car.outsideAccraFee, 0)
+                outsideRegionFee: max(car.outsideAccraFee, 0),
+                allowOutsideAccra: car.allowOutsideAccra
             )
             .presentationDetents([.medium, .large])
         }
@@ -409,6 +410,10 @@ struct CarDetailScreen: View {
                 self.selectedQuickDuration = nil
             }
         }
+        .onChange(of: car.allowOutsideAccra) { _, _ in
+            enforceTripAreaRule()
+        }
+        .onAppear(perform: enforceTripAreaRule)
         .onChange(of: tripUseRegion) { _, newValue in
             let options = MockDataService.cities(for: newValue, preferred: tripUseCity)
             if !options.contains(where: { $0.caseInsensitiveCompare(tripUseCity) == .orderedSame }) {
@@ -569,8 +574,13 @@ struct CarDetailScreen: View {
                 if car.withDriver {
                     SpecChip(systemImage: "person.fill", text: "With driver", tint: HayameTheme.brandNavy)
                 }
-                if car.allowOneDayBooking {
+                if car.minimumTripDays == 1 {
                     SpecChip(systemImage: "calendar", text: "1-day bookings", tint: HayameTheme.brandBlue)
+                } else if car.minimumTripDays > 2 {
+                    SpecChip(systemImage: "calendar", text: "\(car.minimumTripDays)-day minimum", tint: HayameTheme.brandBlue)
+                }
+                if !car.allowOutsideAccra {
+                    SpecChip(systemImage: "map", text: "Within Greater Accra only", tint: HayameTheme.brandBlue)
                 }
                 if car.instantBook {
                     SpecChip(systemImage: "bolt.fill", text: "Instant book", tint: HayameTheme.success)
@@ -657,6 +667,12 @@ struct CarDetailScreen: View {
                 .font(.hayame(size: 12, weight: .semibold))
             }
             .foregroundStyle(tripOutsideListingRegion ? HayameTheme.warning : HayameTheme.success)
+
+            if !car.allowOutsideAccra {
+                Text("The host only allows this car within Greater Accra.")
+                    .font(.hayame(size: 12, weight: .medium))
+                    .foregroundStyle(HayameTheme.mutedText)
+            }
 
             Divider().overlay(HayameTheme.cardStroke)
 
@@ -1014,7 +1030,10 @@ struct CarDetailScreen: View {
             PolicyRow(systemImage: "arrow.uturn.backward.circle", title: "Cancellation", value: car.cancellationPolicy)
             PolicyRow(systemImage: "creditcard", title: "Payment", value: "Paystack, card or mobile money")
             PolicyRow(systemImage: "checkmark.shield", title: "Host approval", value: car.instantBook ? "Instant book" : "Confirmed before pickup")
-            PolicyRow(systemImage: "calendar", title: "Minimum trip", value: car.allowOneDayBooking ? "1 day" : "2 days")
+            PolicyRow(systemImage: "calendar", title: "Minimum trip", value: car.minimumTripLabel)
+            if !car.allowOutsideAccra {
+                PolicyRow(systemImage: "map", title: "Trip area", value: "Within Greater Accra only")
+            }
             PolicyRow(systemImage: "person.crop.circle", title: "Driver", value: car.withDriver ? "Comes with a driver" : "Self-drive")
             PolicyRow(systemImage: "calendar.badge.plus", title: "Listed", value: addedDateLabel)
         }
@@ -1206,7 +1225,7 @@ struct CarDetailScreen: View {
         blockedBookingDates = blocked
         selectedQuickDuration = nil
 
-        guard let nextStart = nextBookableStartDate(from: today, duration: car.minimumTripDays, blockedDates: blocked) else {
+        guard let nextStart = nextBookableStartDate(from: earliestPickupDay(), duration: car.minimumTripDays, blockedDates: blocked) else {
             availabilityMessage = "No upcoming available dates in the next 6 months."
             return
         }
@@ -1225,8 +1244,17 @@ struct CarDetailScreen: View {
         }
     }
 
+    /// Moves a trip area the host does not accept back to Greater Accra.
+    private func enforceTripAreaRule() {
+        let permitted = car.permittedTripRegion(tripUseRegion)
+        guard permitted != tripUseRegion else { return }
+        tripUseRegion = permitted
+        tripUseCity = MockDataService.cities(for: permitted, preferred: "").first ?? tripUseCity
+    }
+
     private func applyQuickTripDuration(_ days: Int) {
-        if let adjustedStart = nextBookableStartDate(from: startDate, duration: days, blockedDates: blockedBookingDates) {
+        let from = max(bookingDay(startDate), earliestPickupDay())
+        if let adjustedStart = nextBookableStartDate(from: from, duration: days, blockedDates: blockedBookingDates) {
             startDate = adjustedStart
             endDate = bookingAddingDays(days, to: adjustedStart)
             selectedQuickDuration = days
@@ -1448,6 +1476,7 @@ private struct TripLocationSheet: View {
     @Binding var address: String
     let listingRegion: String
     let outsideRegionFee: Int
+    var allowOutsideAccra: Bool = true
 
     private var outsideRegion: Bool {
         MockDataService.isOutsideListingRegion(tripRegion: region, listingRegion: listingRegion)
@@ -1464,8 +1493,14 @@ private struct TripLocationSheet: View {
                     BookingSelectionField(
                         title: "Region",
                         selected: region,
-                        options: MockDataService.regionsIncluding(region)
+                        options: allowOutsideAccra ? MockDataService.regionsIncluding(region) : [Car.greaterAccraRegion]
                     ) { region = $0 }
+
+                    if !allowOutsideAccra {
+                        Text("The host only allows this car within Greater Accra.")
+                            .font(.hayame(size: 12, weight: .medium))
+                            .foregroundStyle(HayameTheme.mutedText)
+                    }
 
                     BookingSelectionField(
                         title: "City",

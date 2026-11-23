@@ -281,7 +281,7 @@ export async function POST(req: Request) {
     const { data: carData, error: carError } = await supa
       .from("cars")
       .select(
-        "id,title,daily_price,owner_id,instant_book,is_available,approval_status,city,region,delivery_fee,insurance_fee,deposit_amount,outside_accra_fee,allow_one_day_booking",
+        "id,title,daily_price,owner_id,instant_book,is_available,approval_status,city,region,delivery_fee,insurance_fee,deposit_amount,outside_accra_fee,allow_one_day_booking,min_trip_days",
       )
       .eq("id", carId)
       .single();

@@ -96,6 +96,11 @@ export function CarCard({ car, isFavorite = false, onToggleFavorite }: Props) {
               <CalendarDays className="h-3.5 w-3.5" />
               1-day bookings
             </Badge>
+          ) : (car.min_trip_days ?? 0) >= 3 ? (
+            <Badge className="inline-flex items-center gap-1.5 rounded-lg bg-slate-100 px-2.5 py-1 text-slate-900">
+              <CalendarDays className="h-3.5 w-3.5" />
+              {car.min_trip_days}-day minimum
+            </Badge>
           ) : null}
           {car.with_driver ? (
             <Badge className="inline-flex items-center gap-1.5 rounded-lg bg-[#06223a] px-2.5 py-1 text-white">

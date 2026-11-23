@@ -288,6 +288,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.text.Normalizer
 import java.time.LocalDate
+import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
 import java.time.temporal.ChronoUnit
@@ -3787,12 +3788,17 @@ fun CarDetailScreen(
 
                 var showGallery by rememberSaveable(car.id) { mutableStateOf(false) }
                 var selectedImageIndex by rememberSaveable(car.id) { mutableStateOf(0) }
-                var startDate by remember(car.id) { mutableStateOf(LocalDate.now()) }
-                var endDate by remember(car.id) { mutableStateOf(LocalDate.now().plusDays(car.minimumTripDays.toLong())) }
+                var startDate by remember(car.id) { mutableStateOf(earliestPickupDate()) }
+                var endDate by remember(car.id) { mutableStateOf(earliestPickupDate().plusDays(car.minimumTripDays.toLong())) }
                 var blockedBookingDates by remember(car.id) { mutableStateOf<Set<LocalDate>>(emptySet()) }
                 var selectedQuickDuration by rememberSaveable(car.id) { mutableStateOf<Int?>(null) }
+                // The host may keep the car within Greater Accra.
+                val accraOnly = !car.allowsOutsideAccra
                 var tripUseRegion by remember(car.id) {
-                    mutableStateOf(car.region?.trim().takeUnless { it.isNullOrBlank() } ?: "Greater Accra Region")
+                    mutableStateOf(
+                        if (accraOnly) AndroidReferenceData.defaultRegion
+                        else car.region?.trim().takeUnless { it.isNullOrBlank() } ?: AndroidReferenceData.defaultRegion,
+                    )
                 }
                 var tripUseCity by remember(car.id) {
                     mutableStateOf(car.city?.trim().takeUnless { it.isNullOrBlank() } ?: "Accra")
@@ -3825,7 +3831,8 @@ fun CarDetailScreen(
                     derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > heroPx - 240f }
                 }
 
-                val regionOptions = remember(locations, car.region, tripUseRegion) {
+                val regionOptions = remember(locations, car.region, tripUseRegion, accraOnly) {
+                    if (accraOnly) return@remember listOf(AndroidReferenceData.defaultRegion)
                     buildList {
                         add(tripUseRegion)
                         car.region?.trim()?.takeIf { it.isNotEmpty() }?.let(::add)
@@ -3865,17 +3872,18 @@ fun CarDetailScreen(
 
                 LaunchedEffect(car.id, bookingDraft) {
                     val draft = bookingDraft?.takeIf { it.carId == car.id } ?: return@LaunchedEffect
-                    parseApiDate(draft.startDate)?.let { startDate = it }
-                    parseApiDate(draft.endDate)?.let { endDate = it }
+                    // A saved start that is now today or past moves to the earliest pick-up.
+                    parseApiDate(draft.startDate)?.takeIf { !it.isBefore(earliestPickupDate()) }?.let { startDate = it }
+                    parseApiDate(draft.endDate)?.takeIf { it.isAfter(startDate) }?.let { endDate = it }
                     tripUseRegion = draft.region.ifBlank { tripUseRegion }
                     tripUseCity = draft.city.ifBlank { tripUseCity }
                     tripUseAddress = draft.address
                 }
 
                 LaunchedEffect(startDate, blockedBookingDates) {
-                    if (blockedBookingDates.isNotEmpty() && !isBookableStartDate(startDate, blockedBookingDates)) {
+                    if ((blockedBookingDates.isNotEmpty() || startDate.isBefore(earliestPickupDate())) && !isBookableStartDate(startDate, blockedBookingDates)) {
                         nextBookableStartDate(
-                            from = if (startDate.isBefore(LocalDate.now())) LocalDate.now() else startDate,
+                            from = maxOf(startDate, earliestPickupDate()),
                             duration = car.minimumTripDays,
                             blockedDates = blockedBookingDates,
                         )?.let { adjustedStart ->
@@ -3944,6 +3952,13 @@ fun CarDetailScreen(
                             blockedDates = blocked,
                             minimumNights = car.minimumTripDays,
                         )?.let { endDate = it }
+                    }
+                }
+
+                LaunchedEffect(accraOnly, tripUseRegion) {
+                    // A saved or stale area outside Greater Accra cannot be booked on this car.
+                    if (accraOnly && !isGreaterAccraRegion(tripUseRegion)) {
+                        tripUseRegion = AndroidReferenceData.defaultRegion
                     }
                 }
 
@@ -4188,7 +4203,12 @@ fun CarDetailScreen(
                                         )
                                     }
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        (if (car.allow_one_day_booking == true) listOf(1, 2, 5, 7) else listOf(2, 5, 7)).forEach { days ->
+                                        // Start at the listing's minimum; never offer a shorter trip.
+                                        quickTripDurations(
+                                            minimumDays = car.minimumTripDays,
+                                            ladder = listOf(2, 5, 7, 14, 21, 30),
+                                            count = if (car.minimumTripDays == 1) 4 else 3,
+                                        ).forEach { days ->
                                             val selected = selectedQuickDuration == days
                                             Surface(
                                                 onClick = { applyQuickTripDuration(days) },
@@ -4439,7 +4459,8 @@ fun CarDetailScreen(
                                     DetailPolicyRow(Icons.Outlined.Shield, "Cancellation", (car.cancellation_policy ?: "Moderate").replace('_', ' ').replaceFirstChar { it.uppercase() })
                                     DetailPolicyRow(Icons.Outlined.CreditCard, "Payment", "Paystack, card or mobile money")
                                     DetailPolicyRow(Icons.Outlined.CheckCircle, "Host approval", if (car.instant_book == true) "Instant book" else "Confirmed before pickup")
-                                    DetailPolicyRow(Icons.Outlined.CalendarMonth, "Minimum trip", if (car.allow_one_day_booking == true) "1 day" else "2 days")
+                                    DetailPolicyRow(Icons.Outlined.CalendarMonth, "Minimum trip", minimumTripLabel(car.minimumTripDays))
+                                    if (accraOnly) DetailPolicyRow(Icons.Outlined.Place, "Trip area", "Within Greater Accra only")
                                     DetailPolicyRow(Icons.Outlined.Person, "Driver", if (car.with_driver == true) "Comes with a driver" else "Self-drive")
                                     DetailPolicyRow(Icons.Outlined.CalendarMonth, "Listed", addedDateLabel)
                                 }
@@ -4514,7 +4535,7 @@ fun CarDetailScreen(
                         AvailabilityCalendarDialog(
                             title = if (isStart) "Choose start date" else "Choose end date",
                             selectedDate = if (isStart) startDate else endDate,
-                            minimumDate = if (isStart) LocalDate.now() else startDate.plusDays(car.minimumTripDays.toLong()),
+                            minimumDate = if (isStart) earliestPickupDate() else startDate.plusDays(car.minimumTripDays.toLong()),
                             blockedDates = blockedBookingDates,
                             selectionRange = startDate..endDate,
                             canSelectDate = { candidate ->
@@ -4547,6 +4568,13 @@ fun CarDetailScreen(
                                 Text("Trip location", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = colors.brandNavy)
                                 Text("Where will you use the car? Pricing and the host handoff depend on it.", style = MaterialTheme.typography.bodyMedium, color = colors.mutedText)
                                 SelectionField(selected = tripUseRegion, placeholder = "Select region", options = regionOptions, onSelected = { tripUseRegion = it })
+                                if (accraOnly) {
+                                    Text(
+                                        text = ACCRA_ONLY_NOTE,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.mutedText,
+                                    )
+                                }
                                 SelectionField(selected = tripUseCity, placeholder = "Select city / district", options = cityOptions, onSelected = { tripUseCity = it })
                                 OutlinedTextField(
                                     value = tripUseAddress,
@@ -5232,11 +5260,25 @@ private fun isContinuousBookingRangeAvailable(
 }
 
 /**
+ * The first day a trip may start: tomorrow in Ghana (GMT all year, so UTC).
+ * The server refuses same-day pick-ups, so every date picker, default start and
+ * auto-adjusted start goes through this.
+ */
+internal fun earliestPickupDate(): LocalDate = LocalDate.now(ZoneOffset.UTC).plusDays(1)
+
+/** True for Greater Accra, however the region name is spelled in the data. */
+internal fun isGreaterAccraRegion(region: String?): Boolean {
+    val value = region.orEmpty().trim()
+    return value.equals(AndroidReferenceData.defaultRegion, ignoreCase = true) ||
+        value.equals("Greater Accra", ignoreCase = true)
+}
+
+/**
  * [minimumNights] is the listing's shortest trip ([CarDto.minimumTripDays]):
  * a start day only counts as bookable when that many nights after it are free.
  */
 internal fun isBookableStartDate(date: LocalDate, blockedDates: Set<LocalDate>, minimumNights: Int = 1): Boolean {
-    return !date.isBefore(LocalDate.now()) &&
+    return !date.isBefore(earliestPickupDate()) &&
         isContinuousBookingRangeAvailable(
             startDate = date,
             endDate = date.plusDays(minimumNights.coerceAtLeast(1).toLong()),
@@ -5273,7 +5315,7 @@ internal fun nextBookableStartDate(
     duration: Int,
     blockedDates: Set<LocalDate>,
 ): LocalDate? {
-    var current = from
+    var current = maxOf(from, earliestPickupDate())
     repeat(180) {
         if (
             isContinuousBookingRangeAvailable(
@@ -5834,7 +5876,10 @@ fun HostCarEditorScreen(
     var description by rememberSaveable(carId) { mutableStateOf("") }
     var instantBook by rememberSaveable(carId) { mutableStateOf(false) }
     var deliveryAvailable by rememberSaveable(carId) { mutableStateOf(false) }
-    var allowOneDayBooking by rememberSaveable(carId) { mutableStateOf(false) }
+    // Shortest trip guests may book, in days. 2 is the default for a new listing.
+    var minTripDays by rememberSaveable(carId) { mutableStateOf(DEFAULT_MIN_TRIP_DAYS) }
+    // Off keeps the car within Greater Accra.
+    var allowOutsideAccra by rememberSaveable(carId) { mutableStateOf(true) }
     var withDriver by rememberSaveable(carId) { mutableStateOf(false) }
     var airConditioning by rememberSaveable(carId) { mutableStateOf(true) }
     var deliveryFee by rememberSaveable(carId) { mutableStateOf("") }
@@ -6036,7 +6081,9 @@ fun HostCarEditorScreen(
             description = description,
             instantBook = instantBook,
             deliveryAvailable = deliveryAvailable,
-            allowOneDayBooking = allowOneDayBooking,
+            allowOneDayBooking = minTripDays == 1,
+            minTripDays = minTripDays,
+            allowOutsideAccra = allowOutsideAccra,
             withDriver = withDriver,
             airConditioning = airConditioning,
             deliveryFee = deliveryFee.trim().toIntOrNull() ?: 0,
@@ -6062,7 +6109,10 @@ fun HostCarEditorScreen(
         description = draft.description
         instantBook = draft.instantBook
         deliveryAvailable = draft.deliveryAvailable
-        allowOneDayBooking = draft.allowOneDayBooking
+        // Drafts saved before the minimum-trip setting only carry the 1-day switch.
+        minTripDays = draft.minTripDays.takeIf { it in 1..MAX_MIN_TRIP_DAYS }
+            ?: if (draft.allowOneDayBooking) 1 else DEFAULT_MIN_TRIP_DAYS
+        allowOutsideAccra = draft.allowOutsideAccra
         withDriver = draft.withDriver
         airConditioning = draft.airConditioning
         deliveryFee = draft.deliveryFee.asOptionalFeeText()
@@ -6179,7 +6229,8 @@ fun HostCarEditorScreen(
             description = existingCar.description.orEmpty()
             instantBook = existingCar.instant_book == true
             deliveryAvailable = existingCar.delivery_available == true
-            allowOneDayBooking = existingCar.allow_one_day_booking == true
+            minTripDays = existingCar.minimumTripDays
+            allowOutsideAccra = existingCar.allowsOutsideAccra
             withDriver = existingCar.with_driver == true
             airConditioning = existingCar.air_conditioning != false
             deliveryFee = ((existingCar.delivery_fee ?: 0.0).roundToInt()).asOptionalFeeText()
@@ -6231,7 +6282,8 @@ fun HostCarEditorScreen(
         description,
         instantBook,
         deliveryAvailable,
-        allowOneDayBooking,
+        minTripDays,
+        allowOutsideAccra,
         withDriver,
         airConditioning,
         deliveryFee,
@@ -6281,7 +6333,10 @@ fun HostCarEditorScreen(
             put("is_available", true)
             put("instant_book", instantBook)
             put("delivery_available", deliveryAvailable)
-            put("allow_one_day_booking", allowOneDayBooking)
+            put("min_trip_days", minTripDays)
+            // Kept for servers and screens that only know the 1-day switch.
+            put("allow_one_day_booking", minTripDays == 1)
+            put("allow_outside_accra", allowOutsideAccra)
             put("with_driver", withDriver)
             put("air_conditioning", airConditioning)
             put("delivery_fee", if (deliveryAvailable) parsedDeliveryFee else 0)
@@ -6589,12 +6644,24 @@ fun HostCarEditorScreen(
                                             style = MaterialTheme.typography.bodySmall,
                                             color = LocalHayameColors.current.mutedText,
                                         )
-                                        HostToggleRow(
-                                            label = "Allow 1-day bookings",
-                                            checked = allowOneDayBooking,
-                                            helpTitle = "1-day bookings",
-                                            helpMessage = "When this is on, guests can book this car for one day: pick-up at the 10:00 AM hand-off and return at the same time the next day. When it's off, every trip must be at least 2 days. The listing shows which one applies.",
-                                        ) { allowOneDayBooking = it }
+                                        HostMinimumTripRow(
+                                            days = minTripDays,
+                                            onDaysChange = { minTripDays = it },
+                                        )
+                                        HorizontalDivider(color = LocalHayameColors.current.border)
+                                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            HostToggleRow(
+                                                label = "Allow trips outside Greater Accra",
+                                                checked = allowOutsideAccra,
+                                                helpTitle = "Trips outside Greater Accra",
+                                                helpMessage = "When this is off, renters can only choose a trip area in Greater Accra, and bookings for anywhere else are refused. The listing shows \"Within Greater Accra only\".",
+                                            ) { allowOutsideAccra = it }
+                                            Text(
+                                                text = "Off: renters can only use the car within Greater Accra.",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = LocalHayameColors.current.mutedText,
+                                            )
+                                        }
                                         HorizontalDivider(color = LocalHayameColors.current.border)
                                         HostToggleRow(
                                             label = "Comes with a driver",
@@ -6733,30 +6800,33 @@ fun HostCarEditorScreen(
                                 }
                             }
 
-                            HostListingStepCard {
-                                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    Text(
-                                        text = "Extra trip rule",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = LocalHayameColors.current.brandNavy,
-                                    )
-                                    if (showOutsideRegionFeeField || outsideAccraFee.isNotBlank()) {
-                                        OutlinedTextField(
-                                            value = outsideAccraFee,
-                                            onValueChange = { outsideAccraFee = it.filter(Char::isDigit) },
-                                            label = { Text("Outside listing region fee") },
-                                            modifier = Modifier.fillMaxWidth(),
-                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                            shape = RoundedCornerShape(16.dp),
+                            // No outside-region fee to set when the car stays in Greater Accra.
+                            if (allowOutsideAccra) {
+                                HostListingStepCard {
+                                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                        Text(
+                                            text = "Extra trip rule",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = LocalHayameColors.current.brandNavy,
                                         )
-                                        SecondaryPillButton(text = "Remove outside-region fee", modifier = Modifier.fillMaxWidth()) {
-                                            showOutsideRegionFeeField = false
-                                            outsideAccraFee = ""
-                                        }
-                                    } else {
-                                        SecondaryPillButton(text = "Add outside listing region fee", modifier = Modifier.fillMaxWidth()) {
-                                            showOutsideRegionFeeField = true
+                                        if (showOutsideRegionFeeField || outsideAccraFee.isNotBlank()) {
+                                            OutlinedTextField(
+                                                value = outsideAccraFee,
+                                                onValueChange = { outsideAccraFee = it.filter(Char::isDigit) },
+                                                label = { Text("Outside listing region fee") },
+                                                modifier = Modifier.fillMaxWidth(),
+                                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                                shape = RoundedCornerShape(16.dp),
+                                            )
+                                            SecondaryPillButton(text = "Remove outside-region fee", modifier = Modifier.fillMaxWidth()) {
+                                                showOutsideRegionFeeField = false
+                                                outsideAccraFee = ""
+                                            }
+                                        } else {
+                                            SecondaryPillButton(text = "Add outside listing region fee", modifier = Modifier.fillMaxWidth()) {
+                                                showOutsideRegionFeeField = true
+                                            }
                                         }
                                     }
                                 }
@@ -6879,7 +6949,8 @@ fun HostCarEditorScreen(
                                 lines = listOf(
                                     if (instantBook) "Instant Book enabled" else "Instant Book off",
                                     if (deliveryAvailable) "Delivery enabled" else "Delivery off",
-                                    if (allowOneDayBooking) "1-day bookings allowed" else "2-day minimum trip",
+                                    if (minTripDays == 1) "1-day trips allowed" else "$minTripDays-day minimum trip",
+                                    if (allowOutsideAccra) "Trips outside Greater Accra allowed" else "Within Greater Accra only",
                                     if (withDriver) "Comes with a driver" else "Self-drive",
                                     if (airConditioning) "Air conditioning included" else "Air conditioning off",
                                     cancellationPolicy,
@@ -7442,6 +7513,10 @@ private data class ListingEditorDraftState(
     val instantBook: Boolean = false,
     val deliveryAvailable: Boolean = false,
     val allowOneDayBooking: Boolean = false,
+    /** 0 in drafts saved before this setting existed; read [allowOneDayBooking] then. */
+    val minTripDays: Int = 0,
+    /** Drafts saved before this setting existed decode as allowed. */
+    val allowOutsideAccra: Boolean = true,
     val withDriver: Boolean = false,
     val airConditioning: Boolean = true,
     val deliveryFee: Int = 0,
@@ -7746,6 +7821,83 @@ private fun HostToggleRow(
             modifier = Modifier.weight(1f),
         )
         Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+private const val DEFAULT_MIN_TRIP_DAYS = 2
+internal const val SAME_DAY_PICKUP_ERROR = "Trips start from tomorrow at the earliest. Pick a later pick-up date."
+internal const val ACCRA_ONLY_NOTE = "The host only allows this car within Greater Accra."
+internal const val ACCRA_ONLY_ERROR = "This car can only be used within Greater Accra. Choose a trip area in Greater Accra."
+private const val MAX_MIN_TRIP_DAYS = 30
+private val MIN_TRIP_DAY_CHOICES = listOf(1, 2, 3, 4, 5, 6, 7, 10, 14, 30)
+
+/** The host picks the shortest trip guests may book, from 1 day to a month. */
+@Composable
+private fun HostMinimumTripRow(days: Int, onDaysChange: (Int) -> Unit) {
+    val colors = LocalHayameColors.current
+    var expanded by remember { mutableStateOf(false) }
+    // A value set on the website that is not in the list stays selectable.
+    val choices = (MIN_TRIP_DAY_CHOICES + days).filter { it in 1..MAX_MIN_TRIP_DAYS }.distinct().sorted()
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        FieldLabelWithInfo(
+            label = "Minimum trip",
+            helpTitle = "Minimum trip",
+            helpMessage = "The shortest trip guests can book for this car. With 1 day, guests pick up at the 10:00 AM hand-off and return at the same time the next day. Choose more days if you do not rent the car for short trips. The listing shows the minimum, and shorter bookings are refused.",
+            modifier = Modifier.weight(1f),
+        )
+        Box {
+            Surface(
+                onClick = { expanded = true },
+                shape = RoundedCornerShape(12.dp),
+                color = colors.fieldBackground,
+                border = BorderStroke(1.dp, colors.border),
+            ) {
+                Row(
+                    modifier = Modifier.padding(start = 14.dp, end = 10.dp, top = 9.dp, bottom = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = minimumTripLabel(days),
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.brandNavy,
+                    )
+                    Icon(
+                        Icons.Outlined.ExpandMore,
+                        contentDescription = "Change minimum trip",
+                        tint = colors.mutedText,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                choices.forEach { choice ->
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = minimumTripLabel(choice),
+                                fontWeight = if (choice == days) FontWeight.Bold else FontWeight.Normal,
+                                color = colors.brandNavy,
+                            )
+                        },
+                        trailingIcon = if (choice == days) {
+                            { Icon(Icons.Outlined.Check, contentDescription = null, tint = colors.brandBlue, modifier = Modifier.size(18.dp)) }
+                        } else {
+                            null
+                        },
+                        onClick = {
+                            onDaysChange(choice)
+                            expanded = false
+                        },
+                    )
+                }
+            }
+        }
     }
 }
 

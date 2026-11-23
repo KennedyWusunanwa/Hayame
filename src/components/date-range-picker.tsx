@@ -12,6 +12,8 @@ type Props = {
   disabledDates?: string[];
   /** Shortest trip the listing accepts, in nights. Hosts opt in to 1. */
   minNights?: number;
+  /** First date that can be picked as a start (yyyy-MM-dd). Bookings pass tomorrow. */
+  earliestStart?: string;
   onChange: (range: { startDate: string; endDate: string }) => void;
   onInvalidRange?: (message: string) => void;
 };
@@ -21,6 +23,7 @@ export function DateRangePicker({
   endDate,
   disabledDates = [],
   minNights = 1,
+  earliestStart,
   onChange,
   onInvalidRange,
 }: Props) {
@@ -30,10 +33,13 @@ export function DateRangePicker({
   );
   const blocked = useMemo(() => new Set(disabledDates), [disabledDates]);
   const shortestTrip = Math.max(1, Math.floor(minNights));
-  const quickPicks = [1, 2, 5, 7].filter((days) => days >= shortestTrip);
-
+  // Start at the listing's minimum and never offer anything shorter.
+  const quickPicks = [
+    shortestTrip,
+    ...[2, 5, 7, 14, 21].filter((days) => days > shortestTrip),
+  ].slice(0, 4);
   const quickSelect = (days: number) => {
-    const start = new Date();
+    const start = earliestStart ? new Date(`${earliestStart}T00:00:00`) : new Date();
     const end = addDays(start, days);
     const nextStart = format(start, "yyyy-MM-dd");
     const nextEnd = format(end, "yyyy-MM-dd");
@@ -54,9 +60,16 @@ export function DateRangePicker({
           <Input
             type="date"
             value={startDate ?? ""}
+            min={earliestStart}
             onChange={(e) =>
               (() => {
                 const nextStart = e.target.value;
+                if (earliestStart && nextStart && nextStart < earliestStart) {
+                  onInvalidRange?.(
+                    "Trips start from tomorrow at the earliest.",
+                  );
+                  return;
+                }
                 const earliestEnd = format(
                   addDays(new Date(nextStart), shortestTrip),
                   "yyyy-MM-dd",

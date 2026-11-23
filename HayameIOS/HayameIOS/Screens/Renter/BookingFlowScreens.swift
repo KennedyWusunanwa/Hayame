@@ -45,12 +45,15 @@ struct BookingSheet: View {
 
     init(car: Car, startDate: Date, endDate: Date, region: String, city: String, address: String, blockedDates: Set<Date> = []) {
         self.car = car
-        _startDate = State(initialValue: startDate)
-        let earliestEnd = Calendar.current.date(byAdding: .day, value: car.minimumTripDays, to: startDate) ?? startDate
+        // No same-day pick-up: a start of today or earlier moves to tomorrow.
+        let start = max(bookingDay(startDate), earliestPickupDay())
+        _startDate = State(initialValue: start)
+        let earliestEnd = Calendar.current.date(byAdding: .day, value: car.minimumTripDays, to: start) ?? start
         _endDate = State(initialValue: endDate >= earliestEnd ? endDate : earliestEnd)
         _blockedDates = State(initialValue: blockedDates)
-        _region = State(initialValue: MockDataService.normalizedRegion(region))
-        _city = State(initialValue: city)
+        let area = Self.permittedArea(for: car, region: MockDataService.normalizedRegion(region), city: city)
+        _region = State(initialValue: area.region)
+        _city = State(initialValue: area.city)
         _address = State(initialValue: address)
         _tripMode = State(initialValue: car.deliveryAvailable ? nil : .pickup)
         _deliveryTimeSelection = State(initialValue: Self.defaultDeliveryTime())
@@ -60,17 +63,23 @@ struct BookingSheet: View {
     /// it: same dates, trip mode, area and delivery details, same step.
     init(car: Car, draft: CheckoutDraft, blockedDates: Set<Date> = []) {
         self.car = car
-        let today = Calendar.current.startOfDay(for: Date())
-        let savedStart = AppState.dateOnlyFormatter.date(from: draft.startDate) ?? today
-        let start = max(savedStart, today)
+        let earliest = earliestPickupDay()
+        let savedStart = AppState.dateOnlyFormatter.date(from: draft.startDate) ?? earliest
+        let start = max(bookingDay(savedStart), earliest)
         let savedEnd = AppState.dateOnlyFormatter.date(from: draft.endDate) ?? start
         let nights = max(car.minimumTripDays, Calendar.current.dateComponents([.day], from: savedStart, to: savedEnd).day ?? 1)
-        let end = savedEnd > start ? savedEnd : (Calendar.current.date(byAdding: .day, value: nights, to: start) ?? start)
+        let earliestEnd = Calendar.current.date(byAdding: .day, value: car.minimumTripDays, to: start) ?? start
+        let end = savedEnd >= earliestEnd ? savedEnd : (Calendar.current.date(byAdding: .day, value: nights, to: start) ?? start)
         _startDate = State(initialValue: start)
         _endDate = State(initialValue: end)
         _blockedDates = State(initialValue: blockedDates)
-        _region = State(initialValue: MockDataService.normalizedRegion(draft.region.isEmpty ? car.region : draft.region))
-        _city = State(initialValue: draft.city.isEmpty ? car.city : draft.city)
+        let area = Self.permittedArea(
+            for: car,
+            region: MockDataService.normalizedRegion(draft.region.isEmpty ? car.region : draft.region),
+            city: draft.city.isEmpty ? car.city : draft.city
+        )
+        _region = State(initialValue: area.region)
+        _city = State(initialValue: area.city)
         _address = State(initialValue: draft.address)
         _tripMode = State(initialValue: draft.tripMode ?? (car.deliveryAvailable ? nil : .pickup))
         _deliveryDetails = State(initialValue: draft.delivery)
@@ -97,8 +106,9 @@ struct BookingSheet: View {
         let earliestEnd = Calendar.current.date(byAdding: .day, value: car.minimumTripDays, to: startDate) ?? startDate
         _endDate = State(initialValue: endDate >= earliestEnd ? endDate : earliestEnd)
         _blockedDates = State(initialValue: blockedDates)
-        _region = State(initialValue: MockDataService.normalizedRegion(region))
-        _city = State(initialValue: city)
+        let area = Self.permittedArea(for: car, region: MockDataService.normalizedRegion(region), city: city)
+        _region = State(initialValue: area.region)
+        _city = State(initialValue: area.city)
         _address = State(initialValue: address)
         _tripMode = State(initialValue: screenshotTripMode)
         _deliveryDetails = State(initialValue: BookingDeliveryDetails(
@@ -179,10 +189,28 @@ struct BookingSheet: View {
         Calendar.current.date(byAdding: .day, value: car.minimumTripDays, to: startDate) ?? startDate
     }
 
-    /// Quick-pick lengths; a single day is offered only where the host allows it.
+    /// The trip area with the host's Greater Accra rule applied: a region the
+    /// host does not accept becomes Greater Accra, with a city from there.
+    private static func permittedArea(for car: Car, region: String, city: String) -> (region: String, city: String) {
+        let permitted = car.permittedTripRegion(region)
+        guard permitted != region else { return (region, city) }
+        return (permitted, MockDataService.cities(for: permitted, preferred: "").first ?? city)
+    }
+
+    /// Quick-pick lengths, starting at the host's minimum trip.
     private var quickTripOptions: [(Int, String)] {
-        let base = [(2, "2 days"), (3, "3 days"), (5, "5 days"), (7, "1 week")]
-        return car.allowOneDayBooking ? [(1, "1 day")] + base : base
+        car.quickTripDurations(candidates: [2, 3, 5, 7, 14, 21, 30], limit: car.minimumTripDays == 1 ? 5 : 4)
+            .map { ($0, quickTripLabel($0)) }
+    }
+
+    private func quickTripLabel(_ days: Int) -> String {
+        switch days {
+        case 1: return "1 day"
+        case 7: return "1 week"
+        case 14: return "2 weeks"
+        case 21: return "3 weeks"
+        default: return "\(days) days"
+        }
     }
 
     private var nights: Int {
@@ -386,7 +414,7 @@ struct BookingSheet: View {
                 selectedDate: target == .start ? startDate : endDate,
                 selectionRange: startDate...endDate,
                 blockedDates: blockedDates,
-                minimumDate: target == .start ? bookingDay(Date()) : bookingDay(minimumEndDate),
+                minimumDate: target == .start ? earliestPickupDay() : bookingDay(minimumEndDate),
                 canSelectDate: { date in
                     switch target {
                     case .start:
@@ -512,9 +540,9 @@ struct BookingSheet: View {
         stepScroll {
             stepHeading(
                 "When do you need it?",
-                car.allowOneDayBooking
+                car.minimumTripDays == 1
                     ? "Pick your dates. Single-day trips are welcome on this car."
-                    : "Pick your dates. This car needs at least 2 days."
+                    : "Pick your dates. This car needs at least \(car.minimumTripDays) days."
             )
                 .hayameAppear(index: 0)
 
@@ -833,8 +861,14 @@ struct BookingSheet: View {
                     BookingSelectionField(
                         title: "Region",
                         selected: region,
-                        options: MockDataService.regionsIncluding(region)
+                        options: car.allowedTripRegions(including: region)
                     ) { region = $0 }
+                    if !car.allowOutsideAccra {
+                        Text("The host only allows this car within Greater Accra.")
+                            .font(.hayame(size: 12, weight: .medium))
+                            .foregroundStyle(HayameTheme.mutedText)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                     BookingSelectionField(
                         title: "City",
                         selected: city,
@@ -1241,7 +1275,7 @@ struct BookingSheet: View {
         blockedDates = normalizedBlockedDates
         selectedQuickDuration = nil
 
-        guard let nextStart = nextBookableStartDate(from: today, duration: car.minimumTripDays, blockedDates: normalizedBlockedDates) else {
+        guard let nextStart = nextBookableStartDate(from: earliestPickupDay(), duration: car.minimumTripDays, blockedDates: normalizedBlockedDates) else {
             paymentMessage = "No upcoming available dates in the next 6 months."
             return
         }
@@ -1262,7 +1296,8 @@ struct BookingSheet: View {
     }
 
     private func applyQuickTripDuration(_ days: Int) {
-        if let adjustedStart = nextBookableStartDate(from: startDate, duration: days, blockedDates: blockedDates) {
+        let from = max(bookingDay(startDate), earliestPickupDay())
+        if let adjustedStart = nextBookableStartDate(from: from, duration: days, blockedDates: blockedDates) {
             startDate = adjustedStart
             endDate = bookingAddingDays(days, to: adjustedStart)
             selectedQuickDuration = days
@@ -1334,6 +1369,10 @@ struct BookingSheet: View {
                 fail("Choose a return date after your pick-up date.")
                 return
             }
+            guard bookingDay(startDate) >= earliestPickupDay() else {
+                fail("Trips start from tomorrow at the earliest. Pick a later pick-up date.")
+                return
+            }
             guard datesAreFree || isLoadingAvailability else {
                 fail("Some of these days are taken. Pick other dates.")
                 return
@@ -1349,6 +1388,13 @@ struct BookingSheet: View {
             let normalizedCity = city.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !normalizedRegion.isEmpty else {
                 fail("Select your trip region to continue.")
+                return
+            }
+            guard car.permittedTripRegion(normalizedRegion) == normalizedRegion else {
+                let area = Self.permittedArea(for: car, region: normalizedRegion, city: city)
+                region = area.region
+                city = area.city
+                fail("This car can only be used within Greater Accra. Choose a trip area in Greater Accra.")
                 return
             }
             guard !normalizedCity.isEmpty else {
@@ -1431,6 +1477,18 @@ struct BookingSheet: View {
     @MainActor
     private func payWithPaystack() async {
         guard !isProcessingPayment else { return }
+        // The same two rules the server enforces, checked before a hold is asked for.
+        guard bookingDay(startDate) >= earliestPickupDay() else {
+            fail("Trips start from tomorrow at the earliest. Pick a later pick-up date.")
+            return
+        }
+        guard car.permittedTripRegion(region) == region else {
+            let area = Self.permittedArea(for: car, region: region, city: city)
+            region = area.region
+            city = area.city
+            fail("This car can only be used within Greater Accra. Choose a trip area in Greater Accra.")
+            return
+        }
         isProcessingPayment = true
         paymentMessage = nil
         defer { isProcessingPayment = false }

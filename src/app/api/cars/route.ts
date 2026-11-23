@@ -101,6 +101,8 @@ const MOBILE_CAR_LIST_SELECT = [
   "instant_book",
   "delivery_available",
   "allow_one_day_booking",
+  "min_trip_days",
+  "allow_outside_accra",
   "with_driver",
   "air_conditioning",
   "approval_status",

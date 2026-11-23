@@ -10,9 +10,13 @@ import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { getRequestUser } from "@/lib/supabase/request-auth";
 import { bookingSchema } from "@/lib/validators";
 import {
+  ACCRA_ONLY_MESSAGE,
+  SAME_DAY_PICKUP_MESSAGE,
+  carAllowsOutsideAccra,
   isLocationOutsideAccra,
   isOutsideListingRegion,
   minimumTripNights,
+  pickupTooSoon,
 } from "@/lib/utils";
 import { failJson } from "@/lib/api-errors";
 import { requireVerifiedRenter } from "@/lib/renter-verification";
@@ -69,6 +73,13 @@ export async function POST(req: Request) {
         { status: 400 },
       );
     }
+    // No same-day pick-ups: the host needs a day to get the car ready.
+    if (pickupTooSoon(parsed.startDate)) {
+      return NextResponse.json(
+        { message: SAME_DAY_PICKUP_MESSAGE, code: "pickup_too_soon" },
+        { status: 400 },
+      );
+    }
 
     const tripUseRegion = parsed.tripUseRegion.trim();
     const tripUseCity = parsed.tripUseCity.trim();
@@ -85,7 +96,7 @@ export async function POST(req: Request) {
     const { data: car, error: carError } = await db
       .from("cars")
       .select(
-        "id,owner_id,is_available,approval_status,city,region,outside_accra_fee,delivery_available,allow_one_day_booking",
+        "id,owner_id,is_available,approval_status,city,region,outside_accra_fee,delivery_available,allow_one_day_booking,min_trip_days,allow_outside_accra",
       )
       .eq("id", parsed.carId)
       .maybeSingle();
@@ -119,7 +130,7 @@ export async function POST(req: Request) {
         { status: 400 },
       );
     }
-    // Hosts opt in to single-day trips per listing; otherwise 2 days minimum.
+    // Each listing has its own minimum trip (1 day, 2 days by default, or more).
     const minimumNights = minimumTripNights(car as any);
     if (differenceInCalendarDays(end, start) < minimumNights) {
       return NextResponse.json(
@@ -140,6 +151,12 @@ export async function POST(req: Request) {
       region: tripUseRegion,
       city: tripUseCity,
     });
+    if (tripOutsideAccra && !carAllowsOutsideAccra(car as any)) {
+      return NextResponse.json(
+        { message: ACCRA_ONLY_MESSAGE, code: "accra_only" },
+        { status: 400 },
+      );
+    }
     const tripOutsideListingRegion = isOutsideListingRegion({
       tripRegion: tripUseRegion,
       listingRegion: (car as any).region ?? null,

@@ -11,7 +11,14 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Button } from "@/components/ui/button";
-import { featureOptions, carTypes, fuelTypes } from "@/lib/utils";
+import {
+  MIN_TRIP_DAY_OPTIONS,
+  carTypes,
+  featureOptions,
+  fuelTypes,
+  minimumTripNights,
+  tripDaysLabel,
+} from "@/lib/utils";
 import {
   buildListingTitle,
   buildListingTitlePreview,
@@ -110,6 +117,7 @@ export function CarForm({
       instant_book: false,
       delivery_available: false,
       allow_one_day_booking: false,
+      allow_outside_accra: true,
       with_driver: false,
       air_conditioning: false,
       cancellation_policy: "moderate",
@@ -125,8 +133,15 @@ export function CarForm({
     },
   });
 
+  // Older listings only carry the 1-day switch; show their effective minimum.
+  const minTripDays = minimumTripNights({
+    min_trip_days: watch("min_trip_days"),
+    allow_one_day_booking: watch("allow_one_day_booking"),
+  });
+
   // Custom-controlled fields still need registration so validation/submission is consistent.
   useEffect(() => {
+    register("min_trip_days");
     register("region");
     register("city");
     register("brand");
@@ -491,20 +506,51 @@ export function CarForm({
               Shown on the listing so guests know before they book.
             </p>
           </div>
+          <div className="flex flex-col gap-3 rounded-lg border border-border bg-white p-3 sm:flex-row sm:items-center sm:justify-between">
+            <span>
+              <label
+                htmlFor="min_trip_days"
+                className="block text-sm font-semibold text-foreground"
+              >
+                Shortest trip you accept
+              </label>
+              <span className="block text-xs text-gray-600">
+                Guests cannot book fewer days than this. 1 day means pick-up at
+                the 10:00 hand-off and return the next morning.
+              </span>
+            </span>
+            <Select
+              id="min_trip_days"
+              className="sm:w-40"
+              value={String(minTripDays)}
+              onChange={(e) => {
+                const days = Number(e.target.value);
+                setValue("min_trip_days", days, { shouldDirty: true });
+                setValue("allow_one_day_booking", days === 1, {
+                  shouldDirty: true,
+                });
+              }}
+            >
+              {MIN_TRIP_DAY_OPTIONS.map((days) => (
+                <option key={days} value={days}>
+                  {tripDaysLabel(days)}
+                </option>
+              ))}
+            </Select>
+          </div>
           <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-border bg-white p-3">
             <input
               type="checkbox"
               className="mt-0.5 h-4 w-4 rounded border-border"
-              {...register("allow_one_day_booking")}
+              {...register("allow_outside_accra")}
             />
             <span>
               <span className="block text-sm font-semibold text-foreground">
-                Allow 1-day bookings
+                Allow trips outside Greater Accra
               </span>
               <span className="block text-xs text-gray-600">
-                Guests can book a single day: pick-up at the 10:00 hand-off and
-                return the next morning. When off, every trip must be at least
-                2 days.
+                When off, renters can only use the car within Greater Accra and
+                cannot book a trip to another region.
               </span>
             </span>
           </label>
@@ -762,11 +808,13 @@ export function CarForm({
             type="number"
             min={0}
             placeholder="0"
+            disabled={watch("allow_outside_accra") === false}
             {...register("outside_accra_fee", optionalNumberField)}
           />
           <p className="text-xs text-gray-500">
-            Added automatically when the renter selects a trip use location
-            outside your listing region.
+            {watch("allow_outside_accra") === false
+              ? "Not used: this car stays within Greater Accra."
+              : "Added automatically when the renter selects a trip use location outside your listing region."}
           </p>
         </div>
       </div>

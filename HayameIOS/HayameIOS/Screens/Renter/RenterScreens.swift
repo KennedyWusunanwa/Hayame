@@ -271,7 +271,7 @@ struct ScreenshotRenterRouteView: View {
                 selectedDate: startDate,
                 selectionRange: startDate...endDate,
                 blockedDates: blockedDates,
-                minimumDate: bookingDay(Date()),
+                minimumDate: earliestPickupDay(),
                 canSelectDate: { date in
                     isBookableStartDate(date, blockedDates: blockedDates)
                 },
@@ -3238,6 +3238,18 @@ func bookingDay(_ date: Date) -> Date {
     Calendar.current.startOfDay(for: date)
 }
 
+/// The first day a trip can start: tomorrow in Ghana, which is on GMT all
+/// year. The server applies the same rule, so it is worked out in UTC and
+/// returned as a local calendar day that compares with `bookingDay` values.
+/// Every date picker and start-date default reads this.
+func earliestPickupDay(now: Date = Date()) -> Date {
+    var ghana = Calendar(identifier: .gregorian)
+    ghana.timeZone = TimeZone(identifier: "UTC") ?? .gmt
+    let parts = ghana.dateComponents([.year, .month, .day], from: now)
+    let todayInGhana = Calendar.current.date(from: parts) ?? bookingDay(now)
+    return bookingAddingDays(1, to: todayInGhana)
+}
+
 func bookingAddingDays(_ days: Int, to date: Date) -> Date {
     Calendar.current.date(byAdding: .day, value: days, to: bookingDay(date)) ?? bookingDay(date)
 }
@@ -3269,7 +3281,7 @@ private func isContinuousBookingRangeAvailable(startDate: Date, endDate: Date, b
 /// a start day only counts as bookable when that many nights after it are free.
 func isBookableStartDate(_ date: Date, blockedDates: Set<Date>, minimumNights: Int = 1) -> Bool {
     let normalizedDate = bookingDay(date)
-    return normalizedDate >= bookingDay(Date()) &&
+    return normalizedDate >= earliestPickupDay() &&
         isContinuousBookingRangeAvailable(
             startDate: normalizedDate,
             endDate: bookingAddingDays(max(minimumNights, 1), to: normalizedDate),

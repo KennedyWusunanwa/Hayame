@@ -16,11 +16,16 @@ import { useLocations } from "@/lib/use-locations";
 import { track } from "@/lib/analytics/client";
 import { priceBucket } from "@/lib/analytics/events";
 import {
+  ACCRA_ONLY_MESSAGE,
+  SAME_DAY_PICKUP_MESSAGE,
   calculateNights,
+  earliestPickupDate,
   formatCurrency,
+  isGreaterAccraRegion,
   isLocationOutsideAccra,
   isOutsideListingRegion,
   minimumTripNights,
+  pickupTooSoon,
 } from "@/lib/utils";
 import { friendlyError } from "@/lib/client-errors";
 
@@ -33,6 +38,10 @@ type Props = {
   instantBook?: boolean | null;
   deliveryAvailable?: boolean | null;
   allowOneDayBooking?: boolean | null;
+  /** The host's shortest trip for this car (1 to 30 days). */
+  minTripDays?: number | null;
+  /** False when the host keeps this car within Greater Accra. */
+  allowOutsideAccra?: boolean | null;
   deliveryFee?: number | null;
   insuranceFee?: number | null;
   depositAmount?: number | null;
@@ -55,6 +64,8 @@ export function BookingWidget({
   instantBook,
   deliveryAvailable,
   allowOneDayBooking,
+  minTripDays,
+  allowOutsideAccra,
   deliveryFee,
   insuranceFee,
   depositAmount,
@@ -81,7 +92,12 @@ export function BookingWidget({
   const [tripMode, setTripMode] = useState<"pickup" | "delivery">("pickup");
   const [deliveryAddress, setDeliveryAddress] = useState<string>("");
   const router = useRouter();
-  const { regions, citiesByRegion } = useLocations();
+  const { regions: allRegions, citiesByRegion } = useLocations();
+  // A car kept within Greater Accra only offers that region.
+  const accraOnly = allowOutsideAccra === false;
+  const regions = accraOnly
+    ? allRegions.filter((region) => isGreaterAccraRegion(region))
+    : allRegions;
   const publicKey = useMemo(
     () => process.env.NEXT_PUBLIC_PAYSTACK_PUBLIC_KEY,
     [],
@@ -90,6 +106,7 @@ export function BookingWidget({
   const nights = calculateNights(startDate, endDate);
   const minNights = minimumTripNights({
     allow_one_day_booking: allowOneDayBooking,
+    min_trip_days: minTripDays,
   });
   const tripTooShort = nights > 0 && nights < minNights;
 
@@ -210,6 +227,14 @@ export function BookingWidget({
       setMessage(
         `This car has a ${minNights}-day minimum trip. Pick a later return date.`,
       );
+      return;
+    }
+    if (pickupTooSoon(startDate)) {
+      setMessage(SAME_DAY_PICKUP_MESSAGE);
+      return;
+    }
+    if (accraOnly && isLocationOutsideAccra({ region: tripUseRegion, city: tripUseCity })) {
+      setMessage(ACCRA_ONLY_MESSAGE);
       return;
     }
     if (!tripUseRegion || !tripUseCity || tripUseAddress.trim().length < 3) {
@@ -476,6 +501,7 @@ export function BookingWidget({
         endDate={endDate}
         disabledDates={blockedDates}
         minNights={minNights}
+        earliestStart={earliestPickupDate()}
         onChange={({ startDate: start, endDate: end }) => {
           setMessage(null);
           setStartDate(start);
@@ -494,6 +520,11 @@ export function BookingWidget({
             </span>
           ) : null}
         </div>
+        {accraOnly ? (
+          <p className="text-xs font-medium text-amber-800">
+            The host only allows this car within Greater Accra.
+          </p>
+        ) : null}
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-1">
             <label className="text-xs font-semibold text-gray-700">

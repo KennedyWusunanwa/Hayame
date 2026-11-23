@@ -20,6 +20,8 @@ export type Car = {
   host_avatar?: string;
   host_type?: string;
   allow_one_day_booking?: boolean;
+  min_trip_days?: number;
+  allow_outside_accra?: boolean;
   with_driver?: boolean;
 };
 
