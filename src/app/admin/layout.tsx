@@ -78,7 +78,10 @@ export default async function AdminLayout({ children }: { children: ReactNode })
   const raw: { title: string; items: (ShellNavGroup["items"][number] & { show: boolean })[] }[] = [
     {
       title: "Overview",
-      items: [{ label: "Dashboard", href: "/admin?tab=overview", icon: "overview", show: allow("overview.view") }],
+      items: [
+        { label: "Dashboard", href: "/admin?tab=overview", icon: "overview", show: allow("overview.view") },
+        { label: "Bookings", href: "/admin/bookings", icon: "bookings", show: allow("bookings.view") },
+      ],
     },
     {
       title: "Operations",

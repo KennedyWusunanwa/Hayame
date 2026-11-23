@@ -374,7 +374,7 @@ function AdminWorkspace({
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           <AdminStatCard label="Users" value={usersCount} helper="Customer profiles" icon={Users} tone="brand" />
           <AdminStatCard label="Vehicles" value={carsCount} helper="Listings in the catalog" icon={Car} tone="blue" />
-          <AdminStatCard label="Bookings" value={bookingsCount} helper="Trip records captured" icon={WalletCards} tone="slate" />
+          <AdminStatCard label="Bookings" value={bookingsCount} helper="Trip records captured" icon={WalletCards} tone="slate" href="/admin/bookings" />
           <AdminStatCard
             label="Approvals"
             value={pendingCount}

@@ -1369,7 +1369,9 @@ export default async function AdminUserDetailsPage({
                 {(ownerBookings ?? []).map((booking: any) => (
                   <TableRow key={booking.id}>
                     <TableCell>
-                      {booking.cars?.title ?? booking.car_id}
+                      <Link href={`/admin/bookings/${booking.id}`} className="font-semibold text-[#0A2B54] hover:underline">
+                        {booking.cars?.title ?? booking.car_id}
+                      </Link>
                     </TableCell>
                     <TableCell>{booking.status}</TableCell>
                     <TableCell>
@@ -1411,7 +1413,9 @@ export default async function AdminUserDetailsPage({
                 {renterBookings.map((booking: any) => (
                   <TableRow key={booking.id}>
                     <TableCell>
-                      {booking.cars?.title ?? booking.car_id}
+                      <Link href={`/admin/bookings/${booking.id}`} className="font-semibold text-[#0A2B54] hover:underline">
+                        {booking.cars?.title ?? booking.car_id}
+                      </Link>
                     </TableCell>
                     <TableCell>{booking.status}</TableCell>
                     <TableCell>

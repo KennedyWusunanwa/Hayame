@@ -8,6 +8,7 @@ import {
   AlertTriangle,
   BarChart3,
   Calculator,
+  CalendarDays,
   Car,
   ClipboardCheck,
   Construction,
@@ -34,6 +35,7 @@ import { cn } from "@/lib/utils";
 
 const ICONS: Record<string, LucideIcon> = {
   overview: LayoutDashboard,
+  bookings: CalendarDays,
   applications: ClipboardCheck,
   verifications: IdCard,
   payments: Wallet,

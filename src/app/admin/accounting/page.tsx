@@ -428,7 +428,11 @@ export default async function AccountingPage({ searchParams }: { searchParams: P
                     <td className="py-2 pr-3 whitespace-nowrap">{line.paid_at ? day(line.paid_at) : "N/A"}</td>
                     <td className="py-2 pr-3">{line.renter_name}</td>
                     <td className="py-2 pr-3">{line.host_name}<span className="block text-xs text-gray-500">{line.car_title}</span></td>
-                    <td className="py-2 pr-3 whitespace-nowrap">{day(line.start_date)} to {day(line.end_date)}</td>
+                    <td className="py-2 pr-3 whitespace-nowrap">
+                      <Link href={`/admin/bookings/${line.id}`} className="font-semibold text-[#0A2B54] hover:underline">
+                        {day(line.start_date)} to {day(line.end_date)}
+                      </Link>
+                    </td>
                     <td className="py-2 pr-3 text-right font-semibold">{cedis(line.collected)}</td>
                     <td className="py-2 pr-3 text-right">{cedis(line.service_fee)}</td>
                     <td className="py-2 pr-3 text-right">{cedis(line.deposit)}</td>

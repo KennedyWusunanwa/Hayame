@@ -308,7 +308,7 @@ export const BOOKING_MONEY_COLUMNS =
   "id,car_id,start_date,end_date,status,payment_status,subtotal,platform_fee,insurance_fee,delivery_fee,outside_accra_surcharge,deposit_amount,total_price,paid_at,payment_reference,payment_provider";
 
 /** Paystack only charges for money it handled: not for a booking paid by bank transfer. */
-function paystackFeeEstimate(booking: Pick<BookingMoney, "payment_provider">, collected: number) {
+export function paystackFeeEstimate(booking: Pick<BookingMoney, "payment_provider">, collected: number) {
   const provider = String(booking.payment_provider ?? "paystack").trim().toLowerCase();
   return provider === "paystack" || provider === "" ? round2((collected * PAYSTACK_FEE_PERCENT) / 100) : 0;
 }
@@ -397,7 +397,7 @@ export type HostLedger = {
 };
 
 const EARNING_BOOKING_STATUSES = ["confirmed", "completed"];
-const OPEN_DISPUTE_STATUSES = new Set(["open", "pending", "in_review", "under_review", "investigating"]);
+export const OPEN_DISPUTE_STATUSES = new Set(["open", "pending", "in_review", "under_review", "investigating"]);
 
 async function inChunks<T>(ids: string[], size: number, work: (chunk: string[]) => Promise<T[]>) {
   const out: T[] = [];
