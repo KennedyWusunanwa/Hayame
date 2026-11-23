@@ -179,10 +179,20 @@ struct BookingSheet: View {
         Calendar.current.date(byAdding: .day, value: car.minimumTripDays, to: startDate) ?? startDate
     }
 
-    /// Quick-pick lengths; a single day is offered only where the host allows it.
+    /// Quick-pick lengths, starting at the host's minimum trip.
     private var quickTripOptions: [(Int, String)] {
-        let base = [(2, "2 days"), (3, "3 days"), (5, "5 days"), (7, "1 week")]
-        return car.allowOneDayBooking ? [(1, "1 day")] + base : base
+        car.quickTripDurations(candidates: [2, 3, 5, 7, 14, 21, 30], limit: car.minimumTripDays == 1 ? 5 : 4)
+            .map { ($0, quickTripLabel($0)) }
+    }
+
+    private func quickTripLabel(_ days: Int) -> String {
+        switch days {
+        case 1: return "1 day"
+        case 7: return "1 week"
+        case 14: return "2 weeks"
+        case 21: return "3 weeks"
+        default: return "\(days) days"
+        }
     }
 
     private var nights: Int {
@@ -512,9 +522,9 @@ struct BookingSheet: View {
         stepScroll {
             stepHeading(
                 "When do you need it?",
-                car.allowOneDayBooking
+                car.minimumTripDays == 1
                     ? "Pick your dates. Single-day trips are welcome on this car."
-                    : "Pick your dates. This car needs at least 2 days."
+                    : "Pick your dates. This car needs at least \(car.minimumTripDays) days."
             )
                 .hayameAppear(index: 0)
 

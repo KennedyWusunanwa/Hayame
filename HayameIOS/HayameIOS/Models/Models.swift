@@ -337,7 +337,12 @@ struct Car: Identifiable, Hashable {
     var instantBook: Bool
     var deliveryAvailable: Bool
     /// Hosts opt in to single-day trips; off means a 2-day minimum.
+    /// Kept in step with `minTripDays` by the server (true exactly when it is 1).
     var allowOneDayBooking: Bool = false
+    /// The host's minimum trip length in days (1...30). Nil on data from
+    /// servers that predate the setting; `minimumTripDays` then falls back
+    /// to the 1-day switch.
+    var minTripDays: Int? = nil
     /// The host or their chauffeur drives; guests do not self-drive.
     var withDriver: Bool = false
     var airConditioning: Bool
@@ -354,7 +359,27 @@ struct Car: Identifiable, Hashable {
 
 extension Car {
     /// Shortest trip this listing accepts, in days. Mirrors the server rule.
-    var minimumTripDays: Int { allowOneDayBooking ? 1 : 2 }
+    var minimumTripDays: Int {
+        if let minTripDays, minTripDays >= 1 { return min(minTripDays, 30) }
+        return allowOneDayBooking ? 1 : 2
+    }
+
+    /// "1 day" or "N days" for the listing's minimum trip.
+    var minimumTripLabel: String {
+        minimumTripDays == 1 ? "1 day" : "\(minimumTripDays) days"
+    }
+
+    /// Quick-pick trip lengths: the listing's minimum first, then longer
+    /// candidates, never anything shorter than the minimum. Pads with
+    /// week steps when the minimum is longer than every candidate.
+    func quickTripDurations(candidates: [Int], limit: Int) -> [Int] {
+        let minimum = minimumTripDays
+        var picks = [minimum] + candidates.filter { $0 > minimum }
+        while picks.count < limit, let last = picks.last {
+            picks.append(last + 7)
+        }
+        return Array(picks.prefix(limit))
+    }
 
     var isNewListing: Bool {
         let sevenDays: TimeInterval = 7 * 24 * 60 * 60
@@ -569,6 +594,9 @@ struct ListingDraft: Hashable, Codable {
     var instantBook: Bool = false
     var deliveryAvailable: Bool = false
     var allowOneDayBooking: Bool = false
+    /// Optional so drafts saved by older builds (which have no such key) still
+    /// decode. Read and write it through `minTripDays`.
+    var savedMinTripDays: Int? = nil
     var withDriver: Bool = false
     var airConditioning: Bool = true
     var deliveryFee: Int = 0
@@ -576,6 +604,22 @@ struct ListingDraft: Hashable, Codable {
     var depositAmount: Int = 0
     var outsideAccraFee: Int = 0
     var cancellationPolicy: String = "Moderate"
+}
+
+extension ListingDraft {
+    /// Choices offered in the listing editor.
+    static let minimumTripChoices = [1, 2, 3, 4, 5, 6, 7, 10, 14, 30]
+
+    /// Shortest trip the host accepts, in days (1...30). New listings start
+    /// at 2. Setting it keeps `allowOneDayBooking` in step for the server.
+    var minTripDays: Int {
+        get { min(max(savedMinTripDays ?? (allowOneDayBooking ? 1 : 2), 1), 30) }
+        set {
+            let value = min(max(newValue, 1), 30)
+            savedMinTripDays = value
+            allowOneDayBooking = value == 1
+        }
+    }
 }
 
 struct BookingDeliveryDetails: Hashable, Codable {

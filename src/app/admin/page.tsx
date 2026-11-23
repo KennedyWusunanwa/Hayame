@@ -665,7 +665,7 @@ export default async function AdminPage({
   let carsQuery = admin
     .from("cars")
     .select(
-      "id,title,owner_id,city,region,daily_price,approval_status,is_available,car_type,brand,model,car_year,created_at,allow_one_day_booking,with_driver,owner:profiles!cars_owner_id_fkey(full_name,avatar_url,phone)",
+      "id,title,owner_id,city,region,daily_price,approval_status,is_available,car_type,brand,model,car_year,created_at,allow_one_day_booking,min_trip_days,with_driver,owner:profiles!cars_owner_id_fkey(full_name,avatar_url,phone)",
     )
     .order("created_at", { ascending: false })
     .limit(vehicleTerm ? 200 : 60);
@@ -1356,6 +1356,10 @@ export default async function AdminPage({
                           {car.allow_one_day_booking ? (
                             <span className="rounded-full bg-emerald-50 px-2 py-1 text-emerald-700">
                               1-day OK
+                            </span>
+                          ) : Number(car.min_trip_days ?? 0) >= 3 ? (
+                            <span className="rounded-full bg-amber-50 px-2 py-1 text-amber-800">
+                              {car.min_trip_days}-day min
                             </span>
                           ) : null}
                         </div>

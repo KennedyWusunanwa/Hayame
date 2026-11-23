@@ -31,6 +31,7 @@ export const carFormSchema = z.object({
   instant_book: z.boolean().optional(),
   delivery_available: z.boolean().optional(),
   allow_one_day_booking: z.boolean().optional(),
+  min_trip_days: z.coerce.number().int().min(1).max(30).optional(),
   with_driver: z.boolean().optional(),
   air_conditioning: z.boolean().optional(),
   delivery_fee: z.coerce.number().min(0).optional(),

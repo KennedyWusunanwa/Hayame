@@ -29,6 +29,7 @@ type ExploreCar = Omit<CarShape, "rating"> & {
   instant_book?: boolean;
   delivery_available?: boolean;
   allow_one_day_booking?: boolean;
+  min_trip_days?: number;
   with_driver?: boolean;
   air_conditioning?: boolean;
   year?: number;
@@ -216,6 +217,8 @@ function mapApiCars(rows: any[]): ExploreCar[] {
         typeof car.allow_one_day_booking === "boolean"
           ? car.allow_one_day_booking
           : undefined,
+      min_trip_days:
+        typeof car.min_trip_days === "number" ? car.min_trip_days : undefined,
       with_driver:
         typeof car.with_driver === "boolean" ? car.with_driver : undefined,
       air_conditioning:
@@ -722,6 +725,7 @@ function ExploreContent() {
                       image_url: car.image,
                       host_type: car.host_type,
                       allow_one_day_booking: car.allow_one_day_booking,
+                      min_trip_days: car.min_trip_days,
                       with_driver: car.with_driver,
                     }}
                     isFavorite={favoriteIds.includes(car.id)}

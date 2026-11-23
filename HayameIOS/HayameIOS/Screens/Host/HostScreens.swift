@@ -881,7 +881,8 @@ struct ListingEditorScreen: View {
                     description: car.description,
                     instantBook: car.instantBook,
                     deliveryAvailable: car.deliveryAvailable,
-                    allowOneDayBooking: car.allowOneDayBooking,
+                    allowOneDayBooking: car.minimumTripDays == 1,
+                    savedMinTripDays: car.minimumTripDays,
                     withDriver: car.withDriver,
                     airConditioning: car.airConditioning,
                     deliveryFee: car.deliveryAvailable ? car.deliveryFee : 0,
@@ -1111,13 +1112,7 @@ struct ListingEditorScreen: View {
                                     .font(.hayame(size: 12, weight: .medium))
                                     .foregroundStyle(HayameTheme.mutedText)
                             }
-                            ListingEditorToggleRow(
-                                title: "Allow 1-day bookings",
-                                subtitle: "Guests can book a single day. Off means a 2-day minimum.",
-                                helpTitle: "1-day bookings",
-                                helpMessage: "When this is on, guests can book this car for one day: pick-up at the 10:00 AM hand-off and return at the same time the next day. When it's off, every trip must be at least 2 days. The listing shows which one applies.",
-                                isOn: $draft.allowOneDayBooking
-                            )
+                            ListingEditorMinimumTripRow(days: $draft.minTripDays)
                             Rectangle()
                                 .fill(HayameTheme.cardStroke)
                                 .frame(height: 1)
@@ -1474,7 +1469,7 @@ struct ListingEditorScreen: View {
                     lines: [
                         draft.instantBook ? "Instant Book enabled" : "Instant Book off",
                         draft.deliveryAvailable ? "Delivery enabled" : "Delivery off",
-                        draft.allowOneDayBooking ? "1-day bookings allowed" : "2-day minimum trip",
+                        draft.minTripDays == 1 ? "1-day trips allowed" : "\(draft.minTripDays)-day minimum trip",
                         draft.withDriver ? "Comes with a driver" : "Self-drive",
                         draft.airConditioning ? "Air conditioning included" : "Air conditioning off",
                         draft.cancellationPolicy
@@ -2204,6 +2199,66 @@ private struct ListingEditorAddFieldButton: View {
             HostChipLabel(title: title, systemImage: "plus", tint: HayameTheme.brandBlue, background: HayameTheme.brandBlue.opacity(0.1))
         }
         .buttonStyle(HayamePressableStyle(scale: 0.95))
+    }
+}
+
+/// The shortest trip the host accepts, picked from a short list. Replaces the
+/// old "Allow 1-day bookings" switch: 1 day is the same as that switch on.
+private struct ListingEditorMinimumTripRow: View {
+    @Binding var days: Int
+
+    private func label(_ value: Int) -> String {
+        value == 1 ? "1 day" : "\(value) days"
+    }
+
+    private var subtitle: String {
+        days == 1 ? "Guests can book a single day." : "Guests must book at least \(label(days))."
+    }
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                ListingEditorFieldLabel(
+                    title: "Minimum trip",
+                    helpTitle: "Minimum trip",
+                    helpMessage: "The shortest trip guests can book on this car. Pick-up and return are at the 10:00 AM hand-off, so 1 day means returning the next morning. Guests cannot choose shorter dates, and the listing shows the minimum."
+                )
+                Text(subtitle)
+                    .font(.hayame(size: 12, weight: .medium))
+                    .foregroundStyle(HayameTheme.mutedText)
+            }
+            Spacer()
+            Menu {
+                ForEach(ListingDraft.minimumTripChoices, id: \.self) { value in
+                    Button {
+                        days = value
+                    } label: {
+                        if value == days {
+                            Label(label(value), systemImage: "checkmark")
+                        } else {
+                            Text(label(value))
+                        }
+                    }
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    Text(label(days))
+                        .font(.hayame(size: 15, weight: .semibold))
+                        .foregroundStyle(HayameTheme.brandNavy)
+                    Image(systemName: "chevron.down")
+                        .font(.hayame(size: 11, weight: .bold))
+                        .foregroundStyle(HayameTheme.brandBlue)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 9)
+                .background(HayameTheme.brandLight, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .stroke(HayameTheme.cardStroke, lineWidth: 1)
+                )
+            }
+            .accessibilityLabel("Minimum trip, \(label(days))")
+        }
     }
 }
 

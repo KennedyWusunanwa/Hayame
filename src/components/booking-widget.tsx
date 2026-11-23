@@ -33,6 +33,8 @@ type Props = {
   instantBook?: boolean | null;
   deliveryAvailable?: boolean | null;
   allowOneDayBooking?: boolean | null;
+  /** The host's shortest trip for this car (1 to 30 days). */
+  minTripDays?: number | null;
   deliveryFee?: number | null;
   insuranceFee?: number | null;
   depositAmount?: number | null;
@@ -55,6 +57,7 @@ export function BookingWidget({
   instantBook,
   deliveryAvailable,
   allowOneDayBooking,
+  minTripDays,
   deliveryFee,
   insuranceFee,
   depositAmount,
@@ -90,6 +93,7 @@ export function BookingWidget({
   const nights = calculateNights(startDate, endDate);
   const minNights = minimumTripNights({
     allow_one_day_booking: allowOneDayBooking,
+    min_trip_days: minTripDays,
   });
   const tripTooShort = nights > 0 && nights < minNights;
 

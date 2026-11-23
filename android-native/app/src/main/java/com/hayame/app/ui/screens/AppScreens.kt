@@ -4188,7 +4188,12 @@ fun CarDetailScreen(
                                         )
                                     }
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        (if (car.allow_one_day_booking == true) listOf(1, 2, 5, 7) else listOf(2, 5, 7)).forEach { days ->
+                                        // Start at the listing's minimum; never offer a shorter trip.
+                                        quickTripDurations(
+                                            minimumDays = car.minimumTripDays,
+                                            ladder = listOf(2, 5, 7, 14, 21, 30),
+                                            count = if (car.minimumTripDays == 1) 4 else 3,
+                                        ).forEach { days ->
                                             val selected = selectedQuickDuration == days
                                             Surface(
                                                 onClick = { applyQuickTripDuration(days) },
@@ -4439,7 +4444,7 @@ fun CarDetailScreen(
                                     DetailPolicyRow(Icons.Outlined.Shield, "Cancellation", (car.cancellation_policy ?: "Moderate").replace('_', ' ').replaceFirstChar { it.uppercase() })
                                     DetailPolicyRow(Icons.Outlined.CreditCard, "Payment", "Paystack, card or mobile money")
                                     DetailPolicyRow(Icons.Outlined.CheckCircle, "Host approval", if (car.instant_book == true) "Instant book" else "Confirmed before pickup")
-                                    DetailPolicyRow(Icons.Outlined.CalendarMonth, "Minimum trip", if (car.allow_one_day_booking == true) "1 day" else "2 days")
+                                    DetailPolicyRow(Icons.Outlined.CalendarMonth, "Minimum trip", minimumTripLabel(car.minimumTripDays))
                                     DetailPolicyRow(Icons.Outlined.Person, "Driver", if (car.with_driver == true) "Comes with a driver" else "Self-drive")
                                     DetailPolicyRow(Icons.Outlined.CalendarMonth, "Listed", addedDateLabel)
                                 }
@@ -5834,7 +5839,8 @@ fun HostCarEditorScreen(
     var description by rememberSaveable(carId) { mutableStateOf("") }
     var instantBook by rememberSaveable(carId) { mutableStateOf(false) }
     var deliveryAvailable by rememberSaveable(carId) { mutableStateOf(false) }
-    var allowOneDayBooking by rememberSaveable(carId) { mutableStateOf(false) }
+    // Shortest trip guests may book, in days. 2 is the default for a new listing.
+    var minTripDays by rememberSaveable(carId) { mutableStateOf(DEFAULT_MIN_TRIP_DAYS) }
     var withDriver by rememberSaveable(carId) { mutableStateOf(false) }
     var airConditioning by rememberSaveable(carId) { mutableStateOf(true) }
     var deliveryFee by rememberSaveable(carId) { mutableStateOf("") }
@@ -6036,7 +6042,8 @@ fun HostCarEditorScreen(
             description = description,
             instantBook = instantBook,
             deliveryAvailable = deliveryAvailable,
-            allowOneDayBooking = allowOneDayBooking,
+            allowOneDayBooking = minTripDays == 1,
+            minTripDays = minTripDays,
             withDriver = withDriver,
             airConditioning = airConditioning,
             deliveryFee = deliveryFee.trim().toIntOrNull() ?: 0,
@@ -6062,7 +6069,9 @@ fun HostCarEditorScreen(
         description = draft.description
         instantBook = draft.instantBook
         deliveryAvailable = draft.deliveryAvailable
-        allowOneDayBooking = draft.allowOneDayBooking
+        // Drafts saved before the minimum-trip setting only carry the 1-day switch.
+        minTripDays = draft.minTripDays.takeIf { it in 1..MAX_MIN_TRIP_DAYS }
+            ?: if (draft.allowOneDayBooking) 1 else DEFAULT_MIN_TRIP_DAYS
         withDriver = draft.withDriver
         airConditioning = draft.airConditioning
         deliveryFee = draft.deliveryFee.asOptionalFeeText()
@@ -6179,7 +6188,7 @@ fun HostCarEditorScreen(
             description = existingCar.description.orEmpty()
             instantBook = existingCar.instant_book == true
             deliveryAvailable = existingCar.delivery_available == true
-            allowOneDayBooking = existingCar.allow_one_day_booking == true
+            minTripDays = existingCar.minimumTripDays
             withDriver = existingCar.with_driver == true
             airConditioning = existingCar.air_conditioning != false
             deliveryFee = ((existingCar.delivery_fee ?: 0.0).roundToInt()).asOptionalFeeText()
@@ -6231,7 +6240,7 @@ fun HostCarEditorScreen(
         description,
         instantBook,
         deliveryAvailable,
-        allowOneDayBooking,
+        minTripDays,
         withDriver,
         airConditioning,
         deliveryFee,
@@ -6281,7 +6290,9 @@ fun HostCarEditorScreen(
             put("is_available", true)
             put("instant_book", instantBook)
             put("delivery_available", deliveryAvailable)
-            put("allow_one_day_booking", allowOneDayBooking)
+            put("min_trip_days", minTripDays)
+            // Kept for servers and screens that only know the 1-day switch.
+            put("allow_one_day_booking", minTripDays == 1)
             put("with_driver", withDriver)
             put("air_conditioning", airConditioning)
             put("delivery_fee", if (deliveryAvailable) parsedDeliveryFee else 0)
@@ -6589,12 +6600,10 @@ fun HostCarEditorScreen(
                                             style = MaterialTheme.typography.bodySmall,
                                             color = LocalHayameColors.current.mutedText,
                                         )
-                                        HostToggleRow(
-                                            label = "Allow 1-day bookings",
-                                            checked = allowOneDayBooking,
-                                            helpTitle = "1-day bookings",
-                                            helpMessage = "When this is on, guests can book this car for one day: pick-up at the 10:00 AM hand-off and return at the same time the next day. When it's off, every trip must be at least 2 days. The listing shows which one applies.",
-                                        ) { allowOneDayBooking = it }
+                                        HostMinimumTripRow(
+                                            days = minTripDays,
+                                            onDaysChange = { minTripDays = it },
+                                        )
                                         HorizontalDivider(color = LocalHayameColors.current.border)
                                         HostToggleRow(
                                             label = "Comes with a driver",
@@ -6879,7 +6888,7 @@ fun HostCarEditorScreen(
                                 lines = listOf(
                                     if (instantBook) "Instant Book enabled" else "Instant Book off",
                                     if (deliveryAvailable) "Delivery enabled" else "Delivery off",
-                                    if (allowOneDayBooking) "1-day bookings allowed" else "2-day minimum trip",
+                                    if (minTripDays == 1) "1-day trips allowed" else "$minTripDays-day minimum trip",
                                     if (withDriver) "Comes with a driver" else "Self-drive",
                                     if (airConditioning) "Air conditioning included" else "Air conditioning off",
                                     cancellationPolicy,
@@ -7442,6 +7451,8 @@ private data class ListingEditorDraftState(
     val instantBook: Boolean = false,
     val deliveryAvailable: Boolean = false,
     val allowOneDayBooking: Boolean = false,
+    /** 0 in drafts saved before this setting existed; read [allowOneDayBooking] then. */
+    val minTripDays: Int = 0,
     val withDriver: Boolean = false,
     val airConditioning: Boolean = true,
     val deliveryFee: Int = 0,
@@ -7746,6 +7757,80 @@ private fun HostToggleRow(
             modifier = Modifier.weight(1f),
         )
         Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+private const val DEFAULT_MIN_TRIP_DAYS = 2
+private const val MAX_MIN_TRIP_DAYS = 30
+private val MIN_TRIP_DAY_CHOICES = listOf(1, 2, 3, 4, 5, 6, 7, 10, 14, 30)
+
+/** The host picks the shortest trip guests may book, from 1 day to a month. */
+@Composable
+private fun HostMinimumTripRow(days: Int, onDaysChange: (Int) -> Unit) {
+    val colors = LocalHayameColors.current
+    var expanded by remember { mutableStateOf(false) }
+    // A value set on the website that is not in the list stays selectable.
+    val choices = (MIN_TRIP_DAY_CHOICES + days).filter { it in 1..MAX_MIN_TRIP_DAYS }.distinct().sorted()
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        FieldLabelWithInfo(
+            label = "Minimum trip",
+            helpTitle = "Minimum trip",
+            helpMessage = "The shortest trip guests can book for this car. With 1 day, guests pick up at the 10:00 AM hand-off and return at the same time the next day. Choose more days if you do not rent the car for short trips. The listing shows the minimum, and shorter bookings are refused.",
+            modifier = Modifier.weight(1f),
+        )
+        Box {
+            Surface(
+                onClick = { expanded = true },
+                shape = RoundedCornerShape(12.dp),
+                color = colors.fieldBackground,
+                border = BorderStroke(1.dp, colors.border),
+            ) {
+                Row(
+                    modifier = Modifier.padding(start = 14.dp, end = 10.dp, top = 9.dp, bottom = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = minimumTripLabel(days),
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.brandNavy,
+                    )
+                    Icon(
+                        Icons.Outlined.ExpandMore,
+                        contentDescription = "Change minimum trip",
+                        tint = colors.mutedText,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                choices.forEach { choice ->
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = minimumTripLabel(choice),
+                                fontWeight = if (choice == days) FontWeight.Bold else FontWeight.Normal,
+                                color = colors.brandNavy,
+                            )
+                        },
+                        trailingIcon = if (choice == days) {
+                            { Icon(Icons.Outlined.Check, contentDescription = null, tint = colors.brandBlue, modifier = Modifier.size(18.dp)) }
+                        } else {
+                            null
+                        },
+                        onClick = {
+                            onDaysChange(choice)
+                            expanded = false
+                        },
+                    )
+                }
+            }
+        }
     }
 }
 

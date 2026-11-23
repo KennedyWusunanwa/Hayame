@@ -173,6 +173,8 @@ data class CarDto(
     val delivery_available: Boolean? = null,
     /** Hosts opt in to single-day trips; off means a 2-day minimum. */
     val allow_one_day_booking: Boolean? = null,
+    /** Shortest trip the host accepts, in days (1-30). Missing on older server data. */
+    val min_trip_days: Int? = null,
     /** The host or their chauffeur drives; guests do not self-drive. */
     val with_driver: Boolean? = null,
     val air_conditioning: Boolean? = null,
@@ -194,8 +196,14 @@ data class CarDto(
     val car_photos: List<CarPhotoDto>? = null,
     val owner: OwnerDto? = null,
 ) {
-    /** Shortest trip this listing accepts, in days. Mirrors the server rule. */
-    val minimumTripDays: Int get() = if (allow_one_day_booking == true) 1 else 2
+    /**
+     * Shortest trip this listing accepts, in days. Mirrors the server rule: the
+     * host's `min_trip_days`, or for listings saved before it existed, 1 day when
+     * single-day trips are allowed and 2 otherwise.
+     */
+    val minimumTripDays: Int
+        get() = min_trip_days?.takeIf { it >= 1 }?.coerceAtMost(30)
+            ?: if (allow_one_day_booking == true) 1 else 2
 }
 
 @Serializable

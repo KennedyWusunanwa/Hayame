@@ -125,7 +125,7 @@ export async function POST(req: Request) {
     const { data: car, error: carError } = await db
       .from("cars")
       .select(
-        "id,title,daily_price,owner_id,is_available,approval_status,region,outside_accra_fee,delivery_fee,insurance_fee,deposit_amount,allow_one_day_booking",
+        "id,title,daily_price,owner_id,is_available,approval_status,region,outside_accra_fee,delivery_fee,insurance_fee,deposit_amount,allow_one_day_booking,min_trip_days",
       )
       .eq("id", booking.car_id)
       .single();

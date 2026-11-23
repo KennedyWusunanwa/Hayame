@@ -829,10 +829,15 @@ fun BookingScreen(
                                                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                             ) {
-                                                val quickPicks = listOf(2 to "2 days", 3 to "3 days", 5 to "5 days", 7 to "1 week")
-                                                (if (car.allow_one_day_booking == true) listOf(1 to "1 day") + quickPicks else quickPicks).forEach { (days, label) ->
+                                                // Start at the listing's minimum; never offer a shorter trip.
+                                                val minimumDays = car.minimumTripDays
+                                                quickTripDurations(
+                                                    minimumDays = minimumDays,
+                                                    ladder = listOf(2, 3, 5, 7, 14, 21, 30),
+                                                    count = if (minimumDays == 1) 5 else 4,
+                                                ).forEach { days ->
                                                     BookingChoiceChip(
-                                                        label = label,
+                                                        label = tripLengthLabel(days),
                                                         selected = selectedQuickDuration == days,
                                                     ) {
                                                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -2680,3 +2685,24 @@ private fun SuccessStepNode(label: String, done: Boolean, current: Boolean, alph
         )
     }
 }
+
+/**
+ * Trip lengths offered as one-tap chips for a listing: the host's minimum first,
+ * then the longer steps from [ladder], [count] in all. Nothing shorter than the
+ * minimum is offered, so a tap never picks a trip the server would refuse.
+ */
+internal fun quickTripDurations(minimumDays: Int, ladder: List<Int>, count: Int): List<Int> {
+    val minimum = minimumDays.coerceIn(1, 30)
+    return (listOf(minimum) + ladder.filter { it > minimum }).take(count)
+}
+
+/** "1 day", "5 days", "1 week", "2 weeks", "30 days". */
+internal fun tripLengthLabel(days: Int): String = when {
+    days == 1 -> "1 day"
+    days == 7 -> "1 week"
+    days % 7 == 0 && days <= 28 -> "${days / 7} weeks"
+    else -> "$days days"
+}
+
+/** How a listing's minimum trip reads to renters and hosts: "1 day", "3 days". */
+internal fun minimumTripLabel(days: Int): String = if (days == 1) "1 day" else "$days days"

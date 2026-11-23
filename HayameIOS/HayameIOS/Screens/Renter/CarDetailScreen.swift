@@ -73,9 +73,9 @@ struct CarDetailScreen: View {
         Calendar.current.date(byAdding: .day, value: car.minimumTripDays, to: startDate) ?? startDate
     }
 
-    /// Quick-pick lengths; a single day is offered only where the host allows it.
+    /// Quick-pick lengths, starting at the host's minimum trip.
     private var quickTripDurations: [Int] {
-        car.allowOneDayBooking ? [1, 2, 5, 7] : [2, 5, 7]
+        car.quickTripDurations(candidates: [2, 5, 7, 14, 21, 30], limit: car.minimumTripDays == 1 ? 4 : 3)
     }
 
     private var subtotal: Int { car.dailyPrice * daysCount }
@@ -569,8 +569,10 @@ struct CarDetailScreen: View {
                 if car.withDriver {
                     SpecChip(systemImage: "person.fill", text: "With driver", tint: HayameTheme.brandNavy)
                 }
-                if car.allowOneDayBooking {
+                if car.minimumTripDays == 1 {
                     SpecChip(systemImage: "calendar", text: "1-day bookings", tint: HayameTheme.brandBlue)
+                } else if car.minimumTripDays > 2 {
+                    SpecChip(systemImage: "calendar", text: "\(car.minimumTripDays)-day minimum", tint: HayameTheme.brandBlue)
                 }
                 if car.instantBook {
                     SpecChip(systemImage: "bolt.fill", text: "Instant book", tint: HayameTheme.success)
@@ -1014,7 +1016,7 @@ struct CarDetailScreen: View {
             PolicyRow(systemImage: "arrow.uturn.backward.circle", title: "Cancellation", value: car.cancellationPolicy)
             PolicyRow(systemImage: "creditcard", title: "Payment", value: "Paystack, card or mobile money")
             PolicyRow(systemImage: "checkmark.shield", title: "Host approval", value: car.instantBook ? "Instant book" : "Confirmed before pickup")
-            PolicyRow(systemImage: "calendar", title: "Minimum trip", value: car.allowOneDayBooking ? "1 day" : "2 days")
+            PolicyRow(systemImage: "calendar", title: "Minimum trip", value: car.minimumTripLabel)
             PolicyRow(systemImage: "person.crop.circle", title: "Driver", value: car.withDriver ? "Comes with a driver" : "Self-drive")
             PolicyRow(systemImage: "calendar.badge.plus", title: "Listed", value: addedDateLabel)
         }

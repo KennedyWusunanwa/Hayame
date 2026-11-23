@@ -85,7 +85,7 @@ export async function POST(req: Request) {
     const { data: car, error: carError } = await db
       .from("cars")
       .select(
-        "id,owner_id,is_available,approval_status,city,region,outside_accra_fee,delivery_available,allow_one_day_booking",
+        "id,owner_id,is_available,approval_status,city,region,outside_accra_fee,delivery_available,allow_one_day_booking,min_trip_days",
       )
       .eq("id", parsed.carId)
       .maybeSingle();
@@ -119,7 +119,7 @@ export async function POST(req: Request) {
         { status: 400 },
       );
     }
-    // Hosts opt in to single-day trips per listing; otherwise 2 days minimum.
+    // Each listing has its own minimum trip (1 day, 2 days by default, or more).
     const minimumNights = minimumTripNights(car as any);
     if (differenceInCalendarDays(end, start) < minimumNights) {
       return NextResponse.json(
