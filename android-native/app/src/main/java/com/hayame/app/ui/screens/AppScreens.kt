@@ -9104,7 +9104,8 @@ internal fun carTypeIconRes(type: String): Int {
         "coupe", "coupé", "sports", "sport", "sports car" -> R.drawable.ic_cartype_coupe
         "pickup", "pick-up", "pick up", "bakkie" -> R.drawable.ic_cartype_pickup
         "truck", "lorry" -> R.drawable.ic_cartype_truck
-        "van", "bus", "cargo van" -> R.drawable.ic_cartype_van
+        "van", "cargo van" -> R.drawable.ic_cartype_van
+        "bus", "coach", "minibus", "mini bus", "coaster" -> R.drawable.ic_cartype_bus
         "minivan", "mpv", "people carrier", "mini van" -> R.drawable.ic_cartype_minivan
         "electric", "ev", "hybrid", "plug-in" -> R.drawable.ic_cartype_electric
         "luxury", "executive", "limousine", "limo", "premium" -> R.drawable.ic_cartype_luxury
@@ -9118,7 +9119,8 @@ private val homeCategoryGroups: List<Set<String>> = listOf(
     setOf("electric", "ev"),
     setOf("coupe", "coupé", "sports", "sport", "sports car"),
     setOf("luxury", "executive", "limousine", "limo", "premium"),
-    setOf("van", "cargo van", "bus"),
+    setOf("van", "cargo van"),
+    setOf("bus", "coach", "minibus", "mini bus", "coaster"),
     setOf("minivan", "mpv", "mini van", "people carrier"),
     setOf("convertible", "cabriolet", "roadster"),
     setOf("suv", "4x4", "jeep", "4wd"),

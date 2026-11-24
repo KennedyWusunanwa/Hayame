@@ -205,7 +205,7 @@ enum MockDataService {
         return normalizedTripRegion != normalizedListingRegion
     }
 
-    static let carTypes = ["SUV", "Sedan", "Hatchback", "Pickup", "Luxury", "Van"]
+    static let carTypes = ["SUV", "Sedan", "Hatchback", "Pickup", "Luxury", "Van", "Bus"]
     static let transmissions = ["Automatic", "Manual"]
     static let fuels = ["Petrol", "Diesel", "Hybrid", "Electric"]
 
