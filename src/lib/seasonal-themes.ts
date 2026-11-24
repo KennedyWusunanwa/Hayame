@@ -31,19 +31,35 @@ export async function getSeasonalThemeSettings(options?: {
     return cache.value;
 
   try {
-    const admin = createSupabaseAdminClient() as any;
-    const { data, error } = await admin.storage.from(BUCKET).download(OBJECT);
-    if (error || !data) {
+    // Read through the storage REST endpoint with a unique query string, so
+    // no cache between here and storage hands back a copy from before the
+    // last save (the client's download() sometimes did, for a minute or so).
+    const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    if (!url || !key) throw new Error("storage not configured");
+    const res = await fetch(
+      `${url}/storage/v1/object/authenticated/${BUCKET}/${OBJECT}?v=${now}`,
+      {
+        headers: {
+          apikey: key,
+          Authorization: `Bearer ${key}`,
+          "Cache-Control": "no-cache",
+        },
+        cache: "no-store",
+        signal: AbortSignal.timeout(4_000),
+      },
+    );
+    if (!res.ok) {
       // No bucket or file yet means nothing has ever been switched on.
-      const missing = /not found|does not exist|404|400/i.test(
-        `${error?.message ?? ""} ${error?.statusCode ?? error?.status ?? ""}`,
-      );
-      if (!missing && cache) return cache.value;
-      const value = normalizeSeasonalSettings(null);
-      cache = { at: now, value };
-      return value;
+      if ((res.status === 400 || res.status === 404) && !cache) {
+        const value = normalizeSeasonalSettings(null);
+        cache = { at: now, value };
+        return value;
+      }
+      if (cache) return cache.value;
+      return normalizeSeasonalSettings(null);
     }
-    const value = normalizeSeasonalSettings(JSON.parse(await data.text()));
+    const value = normalizeSeasonalSettings(await res.json());
     cache = { at: now, value };
     return value;
   } catch {
