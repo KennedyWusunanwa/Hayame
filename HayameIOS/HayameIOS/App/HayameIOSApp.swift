@@ -97,9 +97,14 @@ struct HayameIOSApp: App {
             .task {
                 guard showSplash else { return }
                 logSplash("root timer started")
+                // Ask which seasonal theme is live. The splash itself uses the
+                // answer saved from the last run, so it never waits on this.
+                SeasonalThemeStore.shared.start(baseURL: appState.apiBaseURL)
                 // Long enough for the logo to fly in and settle (see
-                // HayameLogoReveal.settleTime), plus a beat of rest.
-                try? await Task.sleep(nanoseconds: 3_300_000_000)
+                // HayameLogoReveal.settleTime), plus a beat of rest. A seasonal
+                // splash stays a little longer so its greeting can be read.
+                let splashHold: UInt64 = SeasonalThemeStore.shared.active == nil ? 3_300_000_000 : 3_900_000_000
+                try? await Task.sleep(nanoseconds: splashHold)
                 guard !Task.isCancelled else {
                     logSplash("root timer cancelled")
                     return

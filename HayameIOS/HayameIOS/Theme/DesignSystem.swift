@@ -464,6 +464,10 @@ struct HayameBottomTabBar<Selection: Hashable>: View {
                     .strokeBorder(HayameTheme.controlStroke, lineWidth: 1)
             )
             .shadow(color: HayameTheme.cardShadow, radius: 20, x: 0, y: 10)
+            // Snow along the top of the bar while a winter theme is live.
+            .overlay(alignment: .top) {
+                SeasonalTabBarCap()
+            }
     }
 }
 

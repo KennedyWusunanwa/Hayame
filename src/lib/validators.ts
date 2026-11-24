@@ -1,14 +1,17 @@
 import { z } from "zod";
-import { fuelTypes, normalizeFeatures } from "./utils";
+import { fuelTypes, maxSeatsForCarType, normalizeFeatures } from "./utils";
 
 export const carFormSchema = z.object({
   title: z.string().optional(),
   description: z.string().min(10),
-  daily_price: z.coerce.number().min(50),
+  daily_price: z.coerce
+    .number({ invalid_type_error: "Enter your daily price." })
+    .min(50, "Daily price must be at least GHS 50."),
   city: z.string().min(2),
   region: z.string().min(2),
   car_type: z.string().optional(),
-  seats: z.coerce.number().min(2).max(8).optional(),
+  // 8 for cars, 15 for vans, 60 for buses: checked against the car type below.
+  seats: z.coerce.number().min(2).max(60).optional(),
   transmission: z.string().optional(),
   fuel_type: z.enum(fuelTypes as [string, ...string[]]).optional(),
   brand: z.string().trim().min(1, "Brand is required"),
@@ -40,6 +43,15 @@ export const carFormSchema = z.object({
   deposit_amount: z.coerce.number().min(0).optional(),
   outside_accra_fee: z.coerce.number().min(0).optional(),
   cancellation_policy: z.enum(["flexible", "moderate", "strict"]).optional(),
+}).superRefine((value, ctx) => {
+  const maxSeats = maxSeatsForCarType(value.car_type);
+  if (value.seats !== undefined && value.seats > maxSeats) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["seats"],
+      message: `Seats must be ${maxSeats} or fewer for this car type.`,
+    });
+  }
 });
 
 export const bookingSchema = z.object({

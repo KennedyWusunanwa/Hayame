@@ -69,6 +69,8 @@ import com.google.firebase.messaging.FirebaseMessaging
 import com.hayame.app.core.analytics.AnalyticsService
 import com.hayame.app.ui.navigation.HayameNavApp
 import com.hayame.app.ui.screens.TermsAgreementGate
+import com.hayame.app.ui.navigation.NavRoutes
+import com.hayame.app.ui.seasonal.SeasonalThemeStore
 import com.hayame.app.ui.theme.HayameTheme
 import com.hayame.app.ui.theme.LocalHayameColors
 import com.hayame.app.ui.navigation.HostMainTab
@@ -90,6 +92,12 @@ class MainActivity : ComponentActivity() {
     private var pendingAnnouncementCategory by mutableStateOf<String?>(null)
     private var pendingAnnouncementCtaUrl by mutableStateOf<String?>(null)
 
+    /** Debug builds only: a screen to open after the splash (launch extra `hayame_open`). */
+    private var debugOpenRoute by mutableStateOf<String?>(null)
+
+    /** Debug builds only: enter as a guest once start-up has finished (launch extra `hayame_guest`). */
+    private var debugGuest by mutableStateOf(false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         val container = (application as HayameApplication).container
         viewModelFactory = AppViewModelFactory(container)
@@ -105,6 +113,22 @@ class MainActivity : ComponentActivity() {
         // Debug builds: `--ez hayame_reset_tips true` replays every first-use tip.
         if (savedInstanceState == null && BuildConfig.DEBUG && intent?.getBooleanExtra("hayame_reset_tips", false) == true) {
             CoachMarkController.reset(applicationContext)
+        }
+        // Debug builds: `--es hayame_theme christmas` forces a seasonal theme for testing and screenshots.
+        if (BuildConfig.DEBUG) {
+            intent?.getStringExtra("hayame_theme")?.let { SeasonalThemeStore.setDebugOverride(it) }
+            // `--es hayame_theme_cache on|soon|ending|ended|clear` stores a server list as a real
+            // fetch would, to test schedules and the next launch's splash without the endpoint.
+            intent?.getStringExtra("hayame_theme_cache")?.let { SeasonalThemeStore.debugSeedCache(it) }
+            // For captures: `--ez hayame_guest true` enters as a guest, and `--es hayame_open
+            // listing_editor|host|settings` opens that screen once the splash hands over.
+            debugGuest = intent?.getBooleanExtra("hayame_guest", false) == true
+            debugOpenRoute = when (intent?.getStringExtra("hayame_open")) {
+                "listing_editor" -> NavRoutes.hostCarEditor(null)
+                "host" -> NavRoutes.HostShell
+                "settings" -> NavRoutes.settings()
+                else -> null
+            }
         }
 
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -127,6 +151,9 @@ class MainActivity : ComponentActivity() {
             val bootstrapping by viewModel.bootstrapping.collectAsState()
             LaunchedEffect(appearanceMode, bootstrapping) {
                 if (!bootstrapping) rememberLaunchAppearance(appearanceMode)
+            }
+            LaunchedEffect(bootstrapping, debugGuest) {
+                if (debugGuest && !bootstrapping && !viewModel.isAuthenticated.value) viewModel.continueAsGuest()
             }
             val systemDark = isSystemInDarkTheme()
             // Resolved here (not only in the view model) so a phone-wide switch applies on the same frame.
@@ -152,6 +179,13 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(Unit) {
                 kotlinx.coroutines.delay(900)
                 showAnalyticsConsent = AnalyticsService.needsConsentDecision()
+            }
+            // A scheduled seasonal theme switches on and off at its time, not at the next launch.
+            LaunchedEffect(Unit) {
+                while (true) {
+                    SeasonalThemeStore.reevaluate()
+                    kotlinx.coroutines.delay(30_000)
+                }
             }
             // The agreement waits for the launch animation to hand over to the app.
             val isAuthenticated by viewModel.isAuthenticated.collectAsState()
@@ -196,6 +230,7 @@ class MainActivity : ComponentActivity() {
                         pendingAnnouncementBody = pendingAnnouncementBody,
                         pendingAnnouncementCategory = pendingAnnouncementCategory,
                         pendingAnnouncementCtaUrl = pendingAnnouncementCtaUrl,
+                        debugOpenRoute = debugOpenRoute,
                         onConversationConsumed = { pendingConversationId = null },
                         onBookingConsumed = {
                             pendingBookingId = null
@@ -295,6 +330,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         viewModel.refreshActiveAnnouncements()
         viewModel.refreshOnForeground()
+        SeasonalThemeStore.onForeground()
     }
 
     private fun ingestIntent(intent: Intent?) {

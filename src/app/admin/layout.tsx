@@ -5,6 +5,8 @@ import { getCurrentAdmin } from "@/lib/admin-identity";
 import { can, type Permission } from "@/lib/admin-permissions";
 import { getMaintenanceSettings } from "@/lib/maintenance";
 import { isMaintenanceActive } from "@/lib/maintenance-core";
+import { getSeasonalThemeSettings } from "@/lib/seasonal-themes";
+import { seasonalThemeStatus } from "@/lib/seasonal-themes-core";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { signOutAction } from "@/app/admin/shell-actions";
 
@@ -72,6 +74,9 @@ export default async function AdminLayout({ children }: { children: ReactNode })
     maintenanceOn && maintenanceSettings?.mode === "timed" && maintenanceSettings.endsAt
       ? new Date(maintenanceSettings.endsAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" }) + " GMT"
       : null;
+  const themeLive = Object.values(await getSeasonalThemeSettings()).some(
+    (setting) => seasonalThemeStatus(setting) === "live",
+  );
   const allow = (permission: Permission) => can(admin.role, permission);
   const anyOf = (...permissions: Permission[]) => permissions.some(allow);
 
@@ -112,6 +117,7 @@ export default async function AdminLayout({ children }: { children: ReactNode })
       title: "Site",
       items: [
         { label: "Maintenance mode", href: "/admin/maintenance", icon: "maintenance", flag: maintenanceOn ? "ON" : undefined, show: allow("maintenance.manage") },
+        { label: "Seasonal themes", href: "/admin/themes", icon: "themes", flag: themeLive ? "ON" : undefined, show: allow("maintenance.manage") },
         { label: "Car makes & models", href: "/admin/filters", icon: "filters", show: allow("filters.manage") },
         { label: "Error reports", href: "/admin/errors", icon: "errors", show: allow("errors.view") },
       ],

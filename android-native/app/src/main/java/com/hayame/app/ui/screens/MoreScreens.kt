@@ -1,5 +1,6 @@
 package com.hayame.app.ui.screens
 
+import com.hayame.app.ui.seasonal.SeasonalThemeStore
 import com.hayame.app.ui.components.HayameRefreshBox
 import com.hayame.app.ui.components.coachTarget
 import com.hayame.app.ui.components.CoachTour
@@ -52,6 +53,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.outlined.Celebration
 import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.AutoAwesome
@@ -690,6 +692,15 @@ fun SettingsScreen(
                             border = BorderStroke(2.dp, glowColor),
                         ) {
                             AppearanceModeRow(mode = appearanceMode, onSelect = { viewModel.setAppearanceMode(it) })
+                            RowDivider()
+                            ToggleRow(
+                                icon = Icons.Outlined.Celebration,
+                                tint = colors.brandBlue,
+                                title = "Seasonal decorations",
+                                subtitle = "Festive touches such as snow and lights when a season is on",
+                                checked = SeasonalThemeStore.decorationsEnabled,
+                                onCheckedChange = { SeasonalThemeStore.updateDecorationsEnabled(it) },
+                            )
                             RowDivider()
                             AppIconPickerSection(modifier = Modifier.padding(16.dp))
                         }

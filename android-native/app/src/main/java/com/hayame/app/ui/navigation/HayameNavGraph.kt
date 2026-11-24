@@ -110,6 +110,7 @@ import com.hayame.app.ui.screens.MessagesScreen
 import com.hayame.app.ui.screens.RenterDashboardScreen
 import com.hayame.app.ui.screens.SignupScreen
 import com.hayame.app.ui.screens.SplashScreen
+import com.hayame.app.ui.seasonal.SeasonalThemeStore
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import com.hayame.app.ui.screens.SupportLegalScreen
 import com.hayame.app.ui.screens.TermsScreen
@@ -122,6 +123,9 @@ import kotlinx.coroutines.launch
 // Long enough for the whole splash animation to be seen: the letters are in place by 1.2 s and
 // the car by 1.8 s, the glint crosses the logo from 1.75 s and everything is at rest by 2.5 s.
 private const val SplashMinimumDurationMs = 2_600L
+
+/** With a seasonal theme on, the splash stays a moment longer so its greeting can be read. */
+private const val SeasonalSplashMinimumDurationMs = 3_500L
 
 @Composable
 fun HayameNavApp(
@@ -136,6 +140,8 @@ fun HayameNavApp(
     pendingAnnouncementBody: String?,
     pendingAnnouncementCategory: String?,
     pendingAnnouncementCtaUrl: String?,
+    /** Debug builds only: opened once the splash has handed over (see MainActivity). */
+    debugOpenRoute: String? = null,
     onConversationConsumed: () -> Unit,
     onBookingConsumed: () -> Unit,
     onCarConsumed: () -> Unit,
@@ -267,7 +273,7 @@ fun HayameNavApp(
     }
 
     LaunchedEffect(Unit) {
-        delay(SplashMinimumDurationMs)
+        delay(if (SeasonalThemeStore.active != null) SeasonalSplashMinimumDurationMs else SplashMinimumDurationMs)
         if (latestCurrentRoute == NavRoutes.Splash || latestCurrentRoute == null) {
             val destination = if (latestHasAppAccess) NavRoutes.main() else NavRoutes.Login
             navController.navigate(destination) {
@@ -275,6 +281,15 @@ fun HayameNavApp(
                 launchSingleTop = true
             }
         }
+    }
+
+    // Debug builds only: open the screen asked for at launch once the app has reached Home.
+    var debugRouteOpened by remember { mutableStateOf(false) }
+    LaunchedEffect(debugOpenRoute, currentRoute, hasAppAccess) {
+        if (debugOpenRoute == null || debugRouteOpened || !hasAppAccess || currentRoute != NavRoutes.MainRoute) return@LaunchedEffect
+        debugRouteOpened = true
+        delay(500)
+        navController.navigate(debugOpenRoute)
     }
 
     LaunchedEffect(isAuthenticated) {

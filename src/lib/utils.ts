@@ -30,6 +30,16 @@ export function calculateNights(start?: string | null, end?: string | null) {
 
 /** The minimum trip lengths a host can choose for a listing. */
 export const MIN_TRIP_DAY_OPTIONS = [1, 2, 3, 4, 5, 6, 7, 10, 14, 30] as const;
+/** The trip lengths offered as one-tap choices in every listing form. */
+export const MIN_TRIP_DAY_PRESETS = [2, 3, 4, 5] as const;
+
+/** Most seats a listing may claim: buses and vans carry more than a car. */
+export function maxSeatsForCarType(carType?: string | null) {
+  const type = (carType ?? "").trim().toLowerCase();
+  if (type === "bus") return 60;
+  if (type === "van") return 15;
+  return 8;
+}
 
 /**
  * Days a trip must cover on a listing. Hosts choose it per car

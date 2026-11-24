@@ -57,6 +57,9 @@ struct HostDashboardScreen: View {
                 header
                     .hayameAppear(index: 0)
 
+                // The season's greeting, when a theme is live and until it is closed.
+                SeasonalGreetingBanner()
+
                 hostHero
                     .coachMark("host.hero")
                     .coachTour(.hostHome)

@@ -10,6 +10,10 @@ struct SplashScreen: View {
     @State private var breathing = false
     @State private var sweep = false
     @State private var revealStart = Date()
+    /// The seasonal theme live when the splash opened, if any. Held for the
+    /// life of the splash so nothing pops in half-way through.
+    @State private var seasonalTheme = SeasonalThemeStore.shared.active
+    @State private var showSeasonalGreeting = false
 
     // Deterministic decorative "bokeh" pattern so the layout never jitters
     // between launches. Values are relative to the screen size.
@@ -32,6 +36,10 @@ struct SplashScreen: View {
                 bokehLayer(size: geo.size)
                 SplashPalms(size: geo.size, startDate: revealStart, darkMode: darkMode)
 
+                if let seasonalTheme {
+                    SeasonalSplashLayer(theme: seasonalTheme, size: geo.size, darkMode: darkMode)
+                }
+
                 VStack(spacing: 34) {
                     ZStack {
                         logoGlow
@@ -41,6 +49,21 @@ struct SplashScreen: View {
                             .shadow(color: logoShadow, radius: 20, x: 0, y: 6)
                     }
                     .frame(height: logoWidth * 0.9)
+                    // The season's greeting sits in the clear band under the
+                    // wordmark, so the logo stays exactly where it always is.
+                    .overlay(alignment: .bottom) {
+                        if let seasonalTheme {
+                            Text(seasonalTheme.greeting)
+                                .font(.hayame(size: 20, weight: .bold))
+                                .foregroundStyle(.white)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.7)
+                                .shadow(color: logoShadow, radius: 8, x: 0, y: 2)
+                                .opacity(showSeasonalGreeting ? 1 : 0)
+                                .offset(y: showSeasonalGreeting ? 0 : 8)
+                                .accessibilityHidden(!showSeasonalGreeting)
+                        }
+                    }
 
                     loaderDots
                         .opacity(appeared ? 1 : 0)
@@ -56,6 +79,10 @@ struct SplashScreen: View {
             // The loader dots join once the logo has landed.
             withAnimation(.easeOut(duration: 0.5).delay(reduceMotion ? 0.2 : 2.2)) {
                 appeared = true
+            }
+            // The greeting follows the logo in, once the word and the car are home.
+            withAnimation(.easeOut(duration: 0.55).delay(reduceMotion ? 0.2 : 2.0)) {
+                showSeasonalGreeting = true
             }
             withAnimation(.easeInOut(duration: 2.8).repeatForever(autoreverses: true).delay(2.6)) {
                 breathing = true

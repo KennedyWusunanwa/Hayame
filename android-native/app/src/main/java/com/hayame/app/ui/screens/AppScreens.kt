@@ -1,6 +1,18 @@
 package com.hayame.app.ui.screens
 
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.runtime.key
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.asPaddingValues
 import com.hayame.app.ui.components.HayameRefreshBox
 import com.hayame.app.ui.components.coachTarget
@@ -262,6 +274,11 @@ import com.hayame.app.ui.navigation.HostMainTab
 import com.hayame.app.ui.navigation.MainTab
 import com.hayame.app.ui.navigation.NavRoutes
 import com.hayame.app.ui.reference.AndroidReferenceData
+import com.hayame.app.ui.seasonal.SeasonalGarlandInset
+import com.hayame.app.ui.seasonal.SeasonalGreetingCard
+import com.hayame.app.ui.seasonal.SeasonalRootDecor
+import com.hayame.app.ui.seasonal.SeasonalTabBarSnowCap
+import com.hayame.app.ui.seasonal.SeasonalThemeStore
 import com.hayame.app.ui.state.UiState
 import com.hayame.app.ui.theme.Danger
 import com.hayame.app.ui.theme.LocalDarkMode
@@ -723,6 +740,9 @@ fun MainShell(
         viewModel.consumePendingMainTab(requested)
     }
 
+    // A seasonal theme hangs its lights along the top of every tab; the tabs start a little lower for it.
+    val seasonalActive = SeasonalThemeStore.active != null
+    Box(modifier = Modifier.fillMaxSize()) {
     Scaffold(
         modifier = Modifier.pointerInput(Unit) {
             detectTapGestures(onTap = { focusManager.clearFocus() })
@@ -766,7 +786,15 @@ fun MainShell(
                 },
             )
         },
-    ) { innerPadding ->
+    ) { scaffoldPadding ->
+        val innerPadding = if (seasonalActive) {
+            PaddingValues(
+                top = scaffoldPadding.calculateTopPadding() + SeasonalGarlandInset,
+                bottom = scaffoldPadding.calculateBottomPadding(),
+            )
+        } else {
+            scaffoldPadding
+        }
         AnimatedContent(
             targetState = tab,
             transitionSpec = {
@@ -861,6 +889,8 @@ fun MainShell(
             }
         }
     }
+    SeasonalRootDecor(modifier = Modifier.windowInsetsPadding(WindowInsets.statusBars))
+    }
 }
 
 @Composable
@@ -917,6 +947,8 @@ fun HostShell(
         if (tab != HostMainTab.DASHBOARD) tab = HostMainTab.DASHBOARD else onExitHostMode()
     }
 
+    val seasonalActive = SeasonalThemeStore.active != null
+    Box(modifier = Modifier.fillMaxSize()) {
     Scaffold(
         containerColor = colors.pageBackground,
         bottomBar = {
@@ -934,7 +966,7 @@ fun HostShell(
             )
         },
     ) { inner ->
-        Box(modifier = Modifier.fillMaxSize().padding(inner)) {
+        Box(modifier = Modifier.fillMaxSize().padding(inner).padding(top = if (seasonalActive) SeasonalGarlandInset else 0.dp)) {
             AnimatedContent(
                 targetState = tab,
                 transitionSpec = {
@@ -994,6 +1026,8 @@ fun HostShell(
             }
         }
     }
+    SeasonalRootDecor(modifier = Modifier.windowInsetsPadding(WindowInsets.statusBars))
+    }
 }
 
 private data class HayameBottomNavItem<T>(
@@ -1011,6 +1045,7 @@ private fun <T> HayameBottomTabBar(
 ) {
     val colors = LocalHayameColors.current
     val isDark = LocalDarkMode.current
+    Box {
     Surface(
         color = colors.cardBackground,
         shadowElevation = if (isDark) 0.dp else 8.dp,
@@ -1070,6 +1105,10 @@ private fun <T> HayameBottomTabBar(
             Spacer(modifier = Modifier.navigationBarsPadding())
         }
     }
+    // Seasonal: snow resting on the bar's top edge (it covers the hairline there). It overhangs
+    // the page above and takes no touches.
+    SeasonalTabBarSnowCap(modifier = Modifier.align(Alignment.TopCenter).offset(y = (-9).dp))
+    }
 }
 
 @Composable
@@ -1091,7 +1130,7 @@ private fun HomeTab(
         steps = listOf(
             CoachStep("home.search", "Search anything", "Look up a car, a city or a host, then tap the magnifier."),
             CoachStep("home.filters", "Fine-tune results", "Set price, seats, delivery and more."),
-            CoachStep("home.categories", "Browse by body type", "Tap a type to filter instantly. The most popular types come first."),
+            CoachStep("home.categories", "Browse by body type", "Tap a type to filter instantly: SUVs, saloons, buses and more. The most popular come first."),
             CoachStep("home.location", "Change area", "Pick the city you're browsing in to see cars near you."),
         ),
     )
@@ -1317,6 +1356,7 @@ private fun HomeTab(
         }
     }
 
+    val seasonalGreetingVisible = SeasonalThemeStore.active?.let { !SeasonalThemeStore.isGreetingDismissed(it) } == true
     HayameRefreshBox(
         onRefresh = { viewModel.loadCars(mapOf("sort" to "new_listings", "limit" to "48")); viewModel.loadFavorites(); viewModel.loadConversations(); viewModel.refreshSavedCheckout(force = true) },
         modifier = Modifier.fillMaxSize(),
@@ -1330,6 +1370,11 @@ private fun HomeTab(
                     .padding(horizontal = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
+            if (seasonalGreetingVisible) {
+                item(key = "seasonal-greeting") {
+                    SeasonalGreetingCard(modifier = Modifier.padding(top = 6.dp))
+                }
+            }
             item {
                 Spacer(modifier = Modifier.height(6.dp))
                 Row(
@@ -3815,11 +3860,13 @@ fun CarDetailScreen(
                 var activeDateTarget by rememberSaveable(car.id) { mutableStateOf<String?>(null) }
                 var showReviewComposer by rememberSaveable(car.id) { mutableStateOf(false) }
                 var showFullDescription by rememberSaveable(car.id) { mutableStateOf(false) }
+                // A new id (it was "carDetail") so renters who saw the old tour also learn about trip rules.
                 CoachTour(
-                    id = "carDetail",
+                    id = "carDetailRules",
                     steps = listOf(
                         CoachStep("detail.photos", "Swipe the photos", "Tap a photo to see it full screen."),
                         CoachStep("detail.trip", "Your trip", "Tap the pencil to change dates or where you'll drive. The price updates as you go."),
+                        CoachStep("detail.rules", "Trip rules", "Each car has a minimum trip, and some stay within Greater Accra. Check here before you pick dates."),
                         CoachStep("detail.host", "Talk to the host", "Ask about pickup or delivery before you book."),
                         CoachStep("detail.book", "Ready when you are", "Book now walks you through dates, handoff and payment."),
                     ),
@@ -4178,6 +4225,20 @@ fun CarDetailScreen(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     modifier = Modifier.padding(bottom = 18.dp),
                                 ) {
+                                    // Trip rules lead the row: renters need them before choosing dates.
+                                    item(key = "rules") {
+                                        Row(
+                                            modifier = Modifier.coachTarget("detail.rules"),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            DetailSpecChip(
+                                                Icons.Outlined.CalendarMonth,
+                                                if (car.minimumTripDays == 1) "1-day trips" else "${car.minimumTripDays}-day minimum",
+                                                tint = colors.brandBlue,
+                                            )
+                                            if (accraOnly) DetailSpecChip(Icons.Outlined.Place, "Within Greater Accra only", tint = colors.brandBlue)
+                                        }
+                                    }
                                     item { DetailSpecChip(Icons.Outlined.People, "${(car.seats ?: 5.0).roundToInt()} seats") }
                                     item { DetailSpecChip(Icons.Outlined.LocalGasStation, (car.fuel_type ?: "Petrol").replaceFirstChar { it.uppercase() }) }
                                     item { DetailSpecChip(Icons.Outlined.Settings, (car.transmission ?: "Automatic").replaceFirstChar { it.uppercase() }) }
@@ -4185,7 +4246,6 @@ fun CarDetailScreen(
                                     if (car.air_conditioning == true) item { DetailSpecChip(Icons.Outlined.AcUnit, "A/C") }
                                     if (car.delivery_available == true) item { DetailSpecChip(Icons.Outlined.LocalShipping, "Delivery") }
                                     if (car.with_driver == true) item { DetailSpecChip(Icons.Outlined.Person, "With driver") }
-                                    if (car.allow_one_day_booking == true) item { DetailSpecChip(Icons.Outlined.CalendarMonth, "1-day bookings", tint = colors.brandBlue) }
                                     if (car.instant_book == true) item { DetailSpecChip(Icons.Outlined.Bolt, "Instant book", tint = Success) }
                                 }
                             }
@@ -5866,7 +5926,8 @@ fun HostCarEditorScreen(
     var brand by rememberSaveable(carId) { mutableStateOf("") }
     var model by rememberSaveable(carId) { mutableStateOf("") }
     var yearInput by rememberSaveable(carId) { mutableStateOf(currentYear.toString()) }
-    var dailyPrice by rememberSaveable(carId) { mutableStateOf("300") }
+    // Empty until the host types it: a pre-filled price was being published unseen.
+    var dailyPrice by rememberSaveable(carId) { mutableStateOf("") }
     var region by rememberSaveable(carId) { mutableStateOf("") }
     var city by rememberSaveable(carId) { mutableStateOf("") }
     var carType by rememberSaveable(carId) { mutableStateOf("") }
@@ -5891,9 +5952,22 @@ fun HostCarEditorScreen(
     var currentStepIndex by rememberSaveable(carId) { mutableStateOf(0) }
     var showInsuranceField by rememberSaveable(carId) { mutableStateOf(false) }
     var showDepositField by rememberSaveable(carId) { mutableStateOf(false) }
-    var showOutsideRegionFeeField by rememberSaveable(carId) { mutableStateOf(false) }
     var hasCustomTitleOverride by rememberSaveable(carId) { mutableStateOf(false) }
     var lastAutoGeneratedTitle by rememberSaveable(carId) { mutableStateOf("") }
+    // Review's "Edit" opens a step that leads straight back to Review.
+    var returnToReview by rememberSaveable(carId) { mutableStateOf(false) }
+    // The furthest step reached: the progress bars up to it can be tapped.
+    var furthestStepIndex by rememberSaveable(carId) {
+        mutableStateOf(if (isCreate) 0 else HostListingEditorStep.entries.lastIndex)
+    }
+    // A new listing starts on the minimum trip of the host's latest listing.
+    var defaultMinTripDays by rememberSaveable(carId) { mutableStateOf(DEFAULT_MIN_TRIP_DAYS) }
+    var minTripDefaultResolved by rememberSaveable(carId) { mutableStateOf(false) }
+    var minTripChosen by rememberSaveable(carId) { mutableStateOf(false) }
+    var pickerTarget by remember { mutableStateOf<ListingPickerTarget?>(null) }
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val maxSeats = maxSeatsForCarType(carType)
 
     val currentStep = HostListingEditorStep.entries[currentStepIndex.coerceIn(0, HostListingEditorStep.entries.lastIndex)]
 
@@ -5930,12 +6004,6 @@ fun HostCarEditorScreen(
         existingCar?.let { car ->
             resolveAppImage(car.image_url) ?: car.car_photos.orEmpty().firstNotNullOfOrNull { resolveAppImage(it.url) }
         }
-    }
-    val pricingSuggestion = remember(carType, yearInput) {
-        suggestedListingPricing(
-            carType = carType,
-            year = yearInput.trim().toIntOrNull() ?: currentYear,
-        )
     }
     val generatedListingTitle = remember(brand, model, yearInput) {
         buildGeneratedListingTitle(
@@ -6011,6 +6079,22 @@ fun HostCarEditorScreen(
 
     fun jumpToStep(step: HostListingEditorStep) {
         currentStepIndex = step.ordinal
+        if (step.ordinal > furthestStepIndex) furthestStepIndex = step.ordinal
+        if (step == HostListingEditorStep.REVIEW) returnToReview = false
+    }
+
+    /** From Review: open [step] so that its button and Back both lead back to Review. */
+    fun editFromReview(step: HostListingEditorStep) {
+        editorError = null
+        editorNotice = null
+        returnToReview = true
+        currentStepIndex = step.ordinal
+    }
+
+    fun openPicker(target: ListingPickerTarget) {
+        focusManager.clearFocus()
+        keyboard?.hide()
+        pickerTarget = target
     }
 
     fun validationError(step: HostListingEditorStep): String? {
@@ -6030,12 +6114,13 @@ fun HostCarEditorScreen(
 
             HostListingEditorStep.VEHICLE_DETAILS -> when {
                 carType.trim().isEmpty() -> "Select a car type to continue."
-                parsedSeats == null || parsedSeats !in 2..8 -> "Seats must be between 2 and 8."
+                parsedSeats == null || parsedSeats !in 2..maxSeats -> "Seats must be between 2 and $maxSeats."
                 description.trim().length < 10 -> "Description must be at least 10 characters."
                 else -> null
             }
 
             HostListingEditorStep.PRICING -> when {
+                dailyPrice.trim().isEmpty() -> "Enter your daily price to continue."
                 parsedDailyPrice == null || parsedDailyPrice !in 50..10_000 ->
                     "Daily price must be between GHS 50 and GHS 10,000."
                 else -> null
@@ -6071,7 +6156,7 @@ fun HostCarEditorScreen(
             brand = brand.trim(),
             model = model.trim(),
             year = yearInput.trim().toIntOrNull() ?: currentYear,
-            price = dailyPrice.trim().toIntOrNull() ?: 300,
+            price = dailyPrice.trim().toIntOrNull() ?: 0,
             region = region.trim(),
             city = city.trim(),
             carType = carType.trim(),
@@ -6099,7 +6184,7 @@ fun HostCarEditorScreen(
         brand = draft.brand
         model = draft.model
         yearInput = draft.year.toString()
-        dailyPrice = draft.price.toString()
+        dailyPrice = if (draft.price > 0) draft.price.toString() else ""
         region = draft.region
         city = draft.city
         carType = draft.carType
@@ -6122,14 +6207,17 @@ fun HostCarEditorScreen(
         cancellationPolicy = draft.cancellationPolicy.ifBlank { "Moderate" }
         showInsuranceField = draft.insuranceFee > 0
         showDepositField = draft.depositAmount > 0
-        showOutsideRegionFeeField = draft.outsideAccraFee > 0
         configureGeneratedTitleState()
     }
 
     fun persistCreateDraftIfNeeded() {
         if (!isCreate) return
         val encoded = json.encodeToString(ListingEditorDraftState.serializer(), currentDraft())
-        val emptyDraft = emptyListingEditorDraft(currentYear)
+        // Untouched means every field as the form opened it, the defaulted minimum trip included.
+        val emptyDraft = emptyListingEditorDraft(currentYear).copy(
+            minTripDays = defaultMinTripDays,
+            allowOneDayBooking = defaultMinTripDays == 1,
+        )
         if (currentDraft() == emptyDraft) {
             prefs.edit().remove(createDraftStorageKey).apply()
         } else {
@@ -6208,6 +6296,8 @@ fun HostCarEditorScreen(
             }
             if (restored != null) {
                 applyDraft(restored)
+                // A restored draft keeps its own minimum trip.
+                minTripChosen = true
                 editorNotice = "Draft restored."
             }
             return@LaunchedEffect
@@ -6219,7 +6309,7 @@ fun HostCarEditorScreen(
             brand = existingCar.brand.orEmpty()
             model = existingCar.model.orEmpty()
             yearInput = ((existingCar.car_year ?: existingCar.year ?: currentYear.toDouble()).roundToInt()).toString()
-            dailyPrice = ((existingCar.daily_price ?: 300.0).roundToInt()).toString()
+            dailyPrice = existingCar.daily_price?.roundToInt()?.takeIf { it > 0 }?.toString().orEmpty()
             region = existingCar.region.orEmpty()
             city = existingCar.city.orEmpty()
             carType = existingCar.car_type.orEmpty()
@@ -6240,19 +6330,23 @@ fun HostCarEditorScreen(
             cancellationPolicy = normalizeSelectionLabel(existingCar.cancellation_policy, "Moderate")
             showInsuranceField = insuranceFee.isNotBlank()
             showDepositField = depositAmount.isNotBlank()
-            showOutsideRegionFeeField = outsideAccraFee.isNotBlank()
             configureGeneratedTitleState()
         }
     }
 
-    LaunchedEffect(region, strictCityOptions) {
-        if (city.isNotBlank() && strictCityOptions.none { it.equals(city, ignoreCase = true) }) {
-            city = strictCityOptions.firstOrNull().orEmpty()
+    // These read the fields as they are when the effect runs, not as they were when it was
+    // set up: a restored draft fills brand and model together, and checking the new model
+    // against the old (empty) brand's list used to wipe the model and the city.
+    LaunchedEffect(region, locations) {
+        val cities = locations[region].orEmpty().filter { it.isNotBlank() }.distinct().sorted()
+        if (region.isNotBlank() && city.isNotBlank() && cities.none { it.equals(city, ignoreCase = true) }) {
+            city = cities.firstOrNull().orEmpty()
         }
     }
 
-    LaunchedEffect(brand, strictModelOptions) {
-        if (model.isNotBlank() && strictModelOptions.none { it.equals(model, ignoreCase = true) }) {
+    LaunchedEffect(brand, catalog) {
+        val models = catalog[brand].orEmpty().filter { it.isNotBlank() }
+        if (brand.isNotBlank() && model.isNotBlank() && models.none { it.equals(model, ignoreCase = true) }) {
             model = ""
         }
     }
@@ -6265,6 +6359,32 @@ fun HostCarEditorScreen(
         if (!deliveryAvailable) {
             deliveryFee = ""
         }
+    }
+
+    // New listing: start on the minimum trip of the host's most recent listing.
+    LaunchedEffect(myCarsState, didHydrate) {
+        if (!isCreate || !didHydrate || minTripDefaultResolved) return@LaunchedEffect
+        val cars = (myCarsState as? UiState.Success<List<CarDto>>)?.data ?: return@LaunchedEffect
+        minTripDefaultResolved = true
+        val latest = cars.maxByOrNull { it.created_at.orEmpty() } ?: return@LaunchedEffect
+        if (minTripChosen) return@LaunchedEffect
+        val preferred = latest.minimumTripDays.coerceIn(1, MAX_MIN_TRIP_DAYS)
+        defaultMinTripDays = preferred
+        minTripDays = preferred
+    }
+
+    // A van or bus seats more; going back to a smaller type brings the count down with it.
+    LaunchedEffect(carType) {
+        val limit = maxSeatsForCarType(carType)
+        val current = seats.trim().toIntOrNull() ?: return@LaunchedEffect
+        if (current > limit) seats = limit.toString()
+    }
+
+    // Notices ("Draft restored.") step aside on their own; errors stay until dealt with.
+    LaunchedEffect(editorNotice) {
+        if (editorNotice.isNullOrBlank()) return@LaunchedEffect
+        delay(4_000)
+        editorNotice = null
     }
 
     LaunchedEffect(
@@ -6300,7 +6420,9 @@ fun HostCarEditorScreen(
         if (invalidStep != null) {
             editorError = validationError(invalidStep)
             editorNotice = null
-            jumpToStep(invalidStep)
+            // Fix it, then come straight back to Review.
+            returnToReview = true
+            currentStepIndex = invalidStep.ordinal
             return
         }
 
@@ -6342,7 +6464,8 @@ fun HostCarEditorScreen(
             put("delivery_fee", if (deliveryAvailable) parsedDeliveryFee else 0)
             put("insurance_fee", parsedInsuranceFee)
             put("deposit_amount", parsedDepositAmount)
-            put("outside_accra_fee", parsedOutsideAccraFee)
+            // No outside-region charge on a car that stays within Greater Accra.
+            put("outside_accra_fee", if (allowOutsideAccra) parsedOutsideAccraFee else 0)
             put("cancellation_policy", normalizedCancellation.lowercase())
             // Instant Book and delivery are their own fields above; only real
             // vehicle features belong in this list or the server rejects it.
@@ -6388,7 +6511,10 @@ fun HostCarEditorScreen(
     }
 
     fun handleBackAction() {
-        if (currentStep == HostListingEditorStep.BASIC_INFO) {
+        if (returnToReview && currentStep != HostListingEditorStep.REVIEW) {
+            editorError = null
+            jumpToStep(HostListingEditorStep.REVIEW)
+        } else if (currentStep == HostListingEditorStep.BASIC_INFO) {
             onBack()
         } else {
             jumpToStep(HostListingEditorStep.entries[currentStep.ordinal - 1])
@@ -6396,7 +6522,7 @@ fun HostCarEditorScreen(
     }
 
     // System back steps back through the editor instead of discarding it.
-    BackHandler(enabled = currentStep != HostListingEditorStep.BASIC_INFO) { handleBackAction() }
+    BackHandler(enabled = currentStep != HostListingEditorStep.BASIC_INFO || returnToReview) { handleBackAction() }
 
     fun handlePrimaryAction() {
         if (currentStep == HostListingEditorStep.REVIEW) {
@@ -6413,7 +6539,11 @@ fun HostCarEditorScreen(
 
         editorError = null
         editorNotice = null
-        jumpToStep(HostListingEditorStep.entries[currentStep.ordinal + 1])
+        if (returnToReview) {
+            jumpToStep(HostListingEditorStep.REVIEW)
+        } else {
+            jumpToStep(HostListingEditorStep.entries[currentStep.ordinal + 1])
+        }
     }
 
     Scaffold(
@@ -6452,19 +6582,105 @@ fun HostCarEditorScreen(
             }
         },
         bottomBar = {
-            HostListingBottomBar(
-                backTitle = if (currentStep == HostListingEditorStep.BASIC_INFO) "Cancel" else "Back",
-                primaryTitle = if (currentStep == HostListingEditorStep.REVIEW) {
-                    if (isSaving) "Publishing..." else if (isCreate) "Publish Listing" else "Save Listing"
-                } else {
-                    "Next"
-                },
-                isPrimaryDisabled = isSaving,
-                onBack = ::handleBackAction,
-                onPrimary = ::handlePrimaryAction,
-            )
+            Column {
+                // Notices and errors sit just above the buttons, in view wherever the page is scrolled.
+                if (!editorNotice.isNullOrBlank() || !editorError.isNullOrBlank()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(colors.pageBackground)
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (!editorNotice.isNullOrBlank()) {
+                            HostListingStatusBanner(text = editorNotice.orEmpty(), color = Success)
+                        }
+                        if (!editorError.isNullOrBlank()) {
+                            HostListingStatusBanner(text = editorError.orEmpty(), color = Danger)
+                        }
+                    }
+                }
+                HostListingBottomBar(
+                    backTitle = if (currentStep == HostListingEditorStep.BASIC_INFO && !returnToReview) "Cancel" else "Back",
+                    primaryTitle = when {
+                        currentStep == HostListingEditorStep.REVIEW ->
+                            if (isSaving) "Publishing..." else if (isCreate) "Publish Listing" else "Save Listing"
+                        returnToReview -> "Back to review"
+                        else -> "Next"
+                    },
+                    isPrimaryDisabled = isSaving,
+                    onBack = ::handleBackAction,
+                    onPrimary = ::handlePrimaryAction,
+                )
+            }
         },
     ) { inner ->
+        // Each form step has its own short tour, shown the first time that step opens.
+        key(currentStep) {
+            when (currentStep) {
+                HostListingEditorStep.BASIC_INFO -> CoachTour(
+                    id = "listingBasics",
+                    bringIntoView = true,
+                    steps = listOf(
+                        CoachStep("listing.progress", "Seven short steps", "Tap a bar to go back to a step you have done. Your draft saves as you go."),
+                        CoachStep("listing.brand", "Type to find it", "Tap Brand or Model, then type a few letters to find yours."),
+                    ),
+                )
+                HostListingEditorStep.PRICING -> CoachTour(
+                    id = "listingPricing",
+                    bringIntoView = true,
+                    steps = listOf(
+                        CoachStep("listing.price", "Your daily price", "Type what guests pay per day. Nothing is filled in for you."),
+                        CoachStep("listing.minTrip", "Shortest trip you accept", "Pick 2, 3, 4 or 5 days, or tap More. Guests cannot book shorter trips."),
+                        CoachStep("listing.outside", "Trips outside Greater Accra", "Switch it off to keep the car in Accra, or add a one-time charge for other regions."),
+                    ),
+                )
+                HostListingEditorStep.REVIEW -> CoachTour(
+                    id = "listingReview",
+                    bringIntoView = true,
+                    steps = listOf(
+                        CoachStep("listing.reviewEdit", "Fix anything in one tap", "Edit opens that step, then brings you straight back here."),
+                    ),
+                )
+                else -> Unit
+            }
+        }
+
+        pickerTarget?.let { target ->
+            SearchablePickerSheet(
+                title = target.title,
+                searchHint = target.searchHint,
+                options = when (target) {
+                    ListingPickerTarget.BRAND -> brandOptions
+                    ListingPickerTarget.MODEL -> modelOptions
+                    ListingPickerTarget.CITY -> cityOptions
+                },
+                selected = when (target) {
+                    ListingPickerTarget.BRAND -> brand
+                    ListingPickerTarget.MODEL -> model
+                    ListingPickerTarget.CITY -> city
+                },
+                onSelect = { selection ->
+                    when (target) {
+                        ListingPickerTarget.BRAND -> {
+                            brand = selection
+                            val updatedModels = catalog[selection].orEmpty()
+                                .filter { it.isNotBlank() }
+                                .distinct()
+                                .sorted()
+                            if (updatedModels.none { it.equals(model, ignoreCase = true) }) {
+                                model = ""
+                            }
+                        }
+                        ListingPickerTarget.MODEL -> model = selection
+                        ListingPickerTarget.CITY -> city = selection
+                    }
+                    pickerTarget = null
+                },
+                onDismiss = { pickerTarget = null },
+            )
+        }
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -6474,13 +6690,16 @@ fun HostCarEditorScreen(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                HostListingProgressHeader(currentStep = currentStep)
-                if (!editorNotice.isNullOrBlank()) {
-                    HostListingStatusBanner(text = editorNotice.orEmpty(), color = Success)
-                }
-                if (!editorError.isNullOrBlank()) {
-                    HostListingStatusBanner(text = editorError.orEmpty(), color = Danger)
-                }
+                HostListingProgressHeader(
+                    currentStep = currentStep,
+                    furthestStepIndex = furthestStepIndex,
+                    onStepSelected = { step ->
+                        if (step != currentStep && step.ordinal <= furthestStepIndex) {
+                            editorError = null
+                            jumpToStep(step)
+                        }
+                    },
+                )
             }
 
             AnimatedContent(
@@ -6540,28 +6759,18 @@ fun HostCarEditorScreen(
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = LocalHayameColors.current.mutedText,
                                     )
-                                    SelectionTextField(
+                                    SearchPickerField(
                                         label = "Brand",
                                         value = brand,
-                                        options = brandOptions,
-                                        onValueChange = { selection ->
-                                            brand = selection
-                                            val updatedModels = catalog[selection].orEmpty()
-                                                .filter { it.isNotBlank() }
-                                                .distinct()
-                                                .sorted()
-                                            if (updatedModels.none { it.equals(model, ignoreCase = true) }) {
-                                                model = ""
-                                            }
-                                        },
-                                        allowCustomValue = false,
+                                        modifier = Modifier.coachTarget("listing.brand"),
+                                        onClick = { openPicker(ListingPickerTarget.BRAND) },
                                     )
-                                    SelectionTextField(
+                                    SearchPickerField(
                                         label = "Model",
                                         value = model,
-                                        options = modelOptions,
-                                        onValueChange = { model = it },
-                                        allowCustomValue = false,
+                                        enabled = brand.isNotBlank(),
+                                        hint = if (brand.isBlank()) "Choose a brand first" else null,
+                                        onClick = { openPicker(ListingPickerTarget.MODEL) },
                                     )
                                     SelectionTextField(
                                         label = "Year",
@@ -6590,8 +6799,9 @@ fun HostCarEditorScreen(
                                     SelectionTextField("Transmission", transmission, transmissionOptions, { transmission = it }, allowCustomValue = false)
                                     SelectionTextField("Fuel type", fuelType, fuelOptions, { fuelType = it }, allowCustomValue = false)
                                     HostSeatsStepper(
-                                        seats = seats.trim().toIntOrNull()?.coerceIn(2, 8) ?: 5,
-                                        onSeatsChange = { seats = it.toString() },
+                                        seatsText = seats,
+                                        maxSeats = maxSeats,
+                                        onSeatsTextChange = { seats = it },
                                     )
                                     OutlinedTextField(
                                         value = description,
@@ -6620,8 +6830,9 @@ fun HostCarEditorScreen(
                                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                                     HostHeroPriceField(
                                         value = dailyPrice,
-                                        onValueChange = { dailyPrice = it.filter(Char::isDigit) },
-                                        suggestionText = "Suggested: GHS ${pricingSuggestion.first}–${pricingSuggestion.second}/day",
+                                        // Exactly what was typed, up to GHS 10,000.
+                                        onValueChange = { dailyPrice = cappedDigits(it, 10_000, dailyPrice) },
+                                        fieldModifier = Modifier.coachTarget("listing.price"),
                                     )
                                     // Booking options sit next to the price so hosts cannot miss them.
                                     Column(
@@ -6646,10 +6857,17 @@ fun HostCarEditorScreen(
                                         )
                                         HostMinimumTripRow(
                                             days = minTripDays,
-                                            onDaysChange = { minTripDays = it },
+                                            modifier = Modifier.coachTarget("listing.minTrip"),
+                                            onDaysChange = {
+                                                minTripDays = it
+                                                minTripChosen = true
+                                            },
                                         )
                                         HorizontalDivider(color = LocalHayameColors.current.border)
-                                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Column(
+                                            modifier = Modifier.coachTarget("listing.outside"),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                                        ) {
                                             HostToggleRow(
                                                 label = "Allow trips outside Greater Accra",
                                                 checked = allowOutsideAccra,
@@ -6661,6 +6879,26 @@ fun HostCarEditorScreen(
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = LocalHayameColors.current.mutedText,
                                             )
+                                            // The outside-region charge belongs with the switch that allows those trips.
+                                            if (allowOutsideAccra) {
+                                                Spacer(modifier = Modifier.height(6.dp))
+                                                OutlinedTextField(
+                                                    value = outsideAccraFee,
+                                                    onValueChange = { outsideAccraFee = cappedDigits(it, 20_000, outsideAccraFee) },
+                                                    label = { Text("Extra charge for trips outside Greater Accra") },
+                                                    placeholder = { Text("0") },
+                                                    prefix = { Text("GHS ") },
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    singleLine = true,
+                                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                                    shape = RoundedCornerShape(16.dp),
+                                                )
+                                                Text(
+                                                    text = "One-time per trip, added when the renter drives outside Greater Accra. Leave empty for no charge.",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = LocalHayameColors.current.mutedText,
+                                                )
+                                            }
                                         }
                                         HorizontalDivider(color = LocalHayameColors.current.border)
                                         HostToggleRow(
@@ -6740,7 +6978,13 @@ fun HostCarEditorScreen(
                                         },
                                         allowCustomValue = false,
                                     )
-                                    SelectionTextField("City", city, cityOptions, { city = it }, allowCustomValue = false)
+                                    SearchPickerField(
+                                        label = "City",
+                                        value = city,
+                                        enabled = region.isNotBlank(),
+                                        hint = if (region.isBlank()) "Choose a region first" else null,
+                                        onClick = { openPicker(ListingPickerTarget.CITY) },
+                                    )
                                     Text(
                                         text = "Guests use this to find nearby cars, so keep it accurate.",
                                         style = MaterialTheme.typography.bodyMedium,
@@ -6796,38 +7040,6 @@ fun HostCarEditorScreen(
                                             style = MaterialTheme.typography.bodyMedium,
                                             color = LocalHayameColors.current.mutedText,
                                         )
-                                    }
-                                }
-                            }
-
-                            // No outside-region fee to set when the car stays in Greater Accra.
-                            if (allowOutsideAccra) {
-                                HostListingStepCard {
-                                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                        Text(
-                                            text = "Extra trip rule",
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = LocalHayameColors.current.brandNavy,
-                                        )
-                                        if (showOutsideRegionFeeField || outsideAccraFee.isNotBlank()) {
-                                            OutlinedTextField(
-                                                value = outsideAccraFee,
-                                                onValueChange = { outsideAccraFee = it.filter(Char::isDigit) },
-                                                label = { Text("Outside listing region fee") },
-                                                modifier = Modifier.fillMaxWidth(),
-                                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                                shape = RoundedCornerShape(16.dp),
-                                            )
-                                            SecondaryPillButton(text = "Remove outside-region fee", modifier = Modifier.fillMaxWidth()) {
-                                                showOutsideRegionFeeField = false
-                                                outsideAccraFee = ""
-                                            }
-                                        } else {
-                                            SecondaryPillButton(text = "Add outside listing region fee", modifier = Modifier.fillMaxWidth()) {
-                                                showOutsideRegionFeeField = true
-                                            }
-                                        }
                                     }
                                 }
                             }
@@ -6916,7 +7128,8 @@ fun HostCarEditorScreen(
                                     title.ifBlank { "Title pending" },
                                     listOf(brand, model, yearInput).filter { it.isNotBlank() }.joinToString(" • "),
                                 ),
-                                onEdit = { jumpToStep(HostListingEditorStep.BASIC_INFO) },
+                                onEdit = { editFromReview(HostListingEditorStep.BASIC_INFO) },
+                                editModifier = Modifier.coachTarget("listing.reviewEdit"),
                             )
                             HostListingSummaryCard(
                                 title = "Vehicle details",
@@ -6925,16 +7138,22 @@ fun HostCarEditorScreen(
                                     "${seats.trim().ifBlank { "5" }} seats",
                                     description.ifBlank { "Description pending" },
                                 ),
-                                onEdit = { jumpToStep(HostListingEditorStep.VEHICLE_DETAILS) },
+                                onEdit = { editFromReview(HostListingEditorStep.VEHICLE_DETAILS) },
                             )
                             HostListingSummaryCard(
                                 title = "Pricing",
                                 lines = listOf(
                                     "GHS ${dailyPrice.ifBlank { "0" }} / day",
+                                    "Minimum trip: ${minimumTripLabel(minTripDays)}",
+                                    when {
+                                        !allowOutsideAccra -> "Within Greater Accra only"
+                                        (outsideAccraFee.trim().toIntOrNull() ?: 0) > 0 -> "Outside Greater Accra: + GHS ${outsideAccraFee.trim()} per trip"
+                                        else -> "Trips outside Greater Accra allowed"
+                                    },
                                     if (insuranceFee.isBlank()) "Insurance not added" else "Insurance: GHS $insuranceFee",
                                     if (depositAmount.isBlank()) "Deposit not added" else "Deposit: GHS $depositAmount",
                                 ),
-                                onEdit = { jumpToStep(HostListingEditorStep.PRICING) },
+                                onEdit = { editFromReview(HostListingEditorStep.PRICING) },
                             )
                             HostListingSummaryCard(
                                 title = "Location",
@@ -6942,20 +7161,18 @@ fun HostCarEditorScreen(
                                     region.ifBlank { "Region pending" },
                                     city.ifBlank { "City pending" },
                                 ),
-                                onEdit = { jumpToStep(HostListingEditorStep.LOCATION) },
+                                onEdit = { editFromReview(HostListingEditorStep.LOCATION) },
                             )
                             HostListingSummaryCard(
                                 title = "Features & rules",
                                 lines = listOf(
                                     if (instantBook) "Instant Book enabled" else "Instant Book off",
                                     if (deliveryAvailable) "Delivery enabled" else "Delivery off",
-                                    if (minTripDays == 1) "1-day trips allowed" else "$minTripDays-day minimum trip",
-                                    if (allowOutsideAccra) "Trips outside Greater Accra allowed" else "Within Greater Accra only",
                                     if (withDriver) "Comes with a driver" else "Self-drive",
                                     if (airConditioning) "Air conditioning included" else "Air conditioning off",
                                     cancellationPolicy,
                                 ),
-                                onEdit = { jumpToStep(HostListingEditorStep.FEATURES_RULES) },
+                                onEdit = { editFromReview(HostListingEditorStep.FEATURES_RULES) },
                             )
                             HostListingStepCard {
                                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -6967,7 +7184,7 @@ fun HostCarEditorScreen(
                                             color = LocalHayameColors.current.brandNavy,
                                             modifier = Modifier.weight(1f),
                                         )
-                                        TextButton(onClick = { jumpToStep(HostListingEditorStep.PHOTOS) }) {
+                                        TextButton(onClick = { editFromReview(HostListingEditorStep.PHOTOS) }) {
                                             Text("Edit")
                                         }
                                     }
@@ -7502,7 +7719,8 @@ private data class ListingEditorDraftState(
     val brand: String = "",
     val model: String = "",
     val year: Int = LocalDate.now().year,
-    val price: Int = 300,
+    /** 0 = not typed yet. Nothing is pre-filled, so a host cannot publish a price they never saw. */
+    val price: Int = 0,
     val region: String = "",
     val city: String = "",
     val carType: String = "",
@@ -7829,73 +8047,124 @@ internal const val SAME_DAY_PICKUP_ERROR = "Trips start from tomorrow at the ear
 internal const val ACCRA_ONLY_NOTE = "The host only allows this car within Greater Accra."
 internal const val ACCRA_ONLY_ERROR = "This car can only be used within Greater Accra. Choose a trip area in Greater Accra."
 private const val MAX_MIN_TRIP_DAYS = 30
-private val MIN_TRIP_DAY_CHOICES = listOf(1, 2, 3, 4, 5, 6, 7, 10, 14, 30)
+/** Offered as chips; anything else is under "More". */
+private val MIN_TRIP_PRESETS = listOf(2, 3, 4, 5)
+private val MIN_TRIP_MORE_CHOICES = listOf(1, 6, 7, 10, 14, 30)
 
-/** The host picks the shortest trip guests may book, from 1 day to a month. */
+/** Seats a listing may have: more for a van, many more for a bus. */
+private fun maxSeatsForCarType(carType: String): Int = when (carType.trim().lowercase()) {
+    "bus" -> 60
+    "van" -> 15
+    else -> 8
+}
+
+/**
+ * Digits only, exactly as typed. A keystroke that would take the amount above [max]
+ * is ignored ([previous] stays), so a slip of the finger cannot turn 4500 into 20000.
+ */
+private fun cappedDigits(raw: String, max: Int, previous: String): String {
+    val digits = raw.filter(Char::isDigit).trimStart('0')
+    if (digits.isEmpty()) return ""
+    val value = digits.take(9).toIntOrNull() ?: return previous
+    return if (digits.length > 9 || value > max) previous else digits
+}
+
+/**
+ * The host picks the shortest trip guests may book: 2, 3, 4 or 5 days as chips,
+ * and 1 day or longer minimums under "More".
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun HostMinimumTripRow(days: Int, onDaysChange: (Int) -> Unit) {
+private fun HostMinimumTripRow(days: Int, modifier: Modifier = Modifier, onDaysChange: (Int) -> Unit) {
     val colors = LocalHayameColors.current
     var expanded by remember { mutableStateOf(false) }
-    // A value set on the website that is not in the list stays selectable.
-    val choices = (MIN_TRIP_DAY_CHOICES + days).filter { it in 1..MAX_MIN_TRIP_DAYS }.distinct().sorted()
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        FieldLabelWithInfo(
-            label = "Minimum trip",
-            helpTitle = "Minimum trip",
-            helpMessage = "The shortest trip guests can book for this car. With 1 day, guests pick up at the 10:00 AM hand-off and return at the same time the next day. Choose more days if you do not rent the car for short trips. The listing shows the minimum, and shorter bookings are refused.",
-            modifier = Modifier.weight(1f),
-        )
-        Box {
-            Surface(
-                onClick = { expanded = true },
-                shape = RoundedCornerShape(12.dp),
-                color = colors.fieldBackground,
-                border = BorderStroke(1.dp, colors.border),
-            ) {
-                Row(
-                    modifier = Modifier.padding(start = 14.dp, end = 10.dp, top = 9.dp, bottom = 9.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+    val fromMore = days !in MIN_TRIP_PRESETS
+    // A value set on the website that is in neither list stays selectable.
+    val moreChoices = (MIN_TRIP_MORE_CHOICES + if (fromMore) listOf(days) else emptyList())
+        .filter { it in 1..MAX_MIN_TRIP_DAYS }
+        .distinct()
+        .sorted()
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            FieldLabelWithInfo(
+                label = "Minimum trip",
+                helpTitle = "Minimum trip",
+                helpMessage = "The shortest trip guests can book for this car. With 1 day, guests pick up at the 10:00 AM hand-off and return at the same time the next day. Choose more days if you do not rent the car for short trips. The listing shows the minimum, and shorter bookings are refused.",
+            )
+            Text(
+                text = if (days == 1) "Guests can book a single day." else "Guests must book at least $days days.",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.mutedText,
+            )
+        }
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            MIN_TRIP_PRESETS.forEach { choice ->
+                HostChoiceChip(
+                    text = minimumTripLabel(choice),
+                    selected = choice == days,
+                    onClick = { onDaysChange(choice) },
+                )
+            }
+            Box {
+                HostChoiceChip(
+                    text = if (fromMore) minimumTripLabel(days) else "More",
+                    selected = fromMore,
+                    showsMenu = true,
+                    onClick = { expanded = true },
+                )
+                DropdownMenu(
+                    expanded = expanded,
+                    onDismissRequest = { expanded = false },
+                    containerColor = colors.cardBackground,
                 ) {
-                    Text(
-                        text = minimumTripLabel(days),
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = colors.brandNavy,
-                    )
-                    Icon(
-                        Icons.Outlined.ExpandMore,
-                        contentDescription = "Change minimum trip",
-                        tint = colors.mutedText,
-                        modifier = Modifier.size(18.dp),
-                    )
+                    moreChoices.forEach { choice ->
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = minimumTripLabel(choice),
+                                    fontWeight = if (choice == days) FontWeight.Bold else FontWeight.Normal,
+                                    color = colors.brandNavy,
+                                )
+                            },
+                            trailingIcon = if (choice == days) {
+                                { Icon(Icons.Outlined.Check, contentDescription = null, tint = colors.brandBlue, modifier = Modifier.size(18.dp)) }
+                            } else {
+                                null
+                            },
+                            onClick = {
+                                onDaysChange(choice)
+                                expanded = false
+                            },
+                        )
+                    }
                 }
             }
-            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                choices.forEach { choice ->
-                    DropdownMenuItem(
-                        text = {
-                            Text(
-                                text = minimumTripLabel(choice),
-                                fontWeight = if (choice == days) FontWeight.Bold else FontWeight.Normal,
-                                color = colors.brandNavy,
-                            )
-                        },
-                        trailingIcon = if (choice == days) {
-                            { Icon(Icons.Outlined.Check, contentDescription = null, tint = colors.brandBlue, modifier = Modifier.size(18.dp)) }
-                        } else {
-                            null
-                        },
-                        onClick = {
-                            onDaysChange(choice)
-                            expanded = false
-                        },
-                    )
-                }
+        }
+    }
+}
+
+/** A flat pill used for a short set of choices; solid brand blue when selected. */
+@Composable
+private fun HostChoiceChip(text: String, selected: Boolean, showsMenu: Boolean = false, onClick: () -> Unit) {
+    val colors = LocalHayameColors.current
+    val content = if (selected) Color.White else colors.brandNavy
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = if (selected) colors.brandBlue else colors.fieldBackground,
+        border = if (selected) null else BorderStroke(1.dp, colors.border),
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 14.dp, end = if (showsMenu) 8.dp else 14.dp, top = 9.dp, bottom = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(text = text, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = content, maxLines = 1)
+            if (showsMenu) {
+                Icon(Icons.Outlined.ExpandMore, contentDescription = "More minimum trip choices", tint = content, modifier = Modifier.size(18.dp))
             }
         }
     }
@@ -7935,20 +8204,6 @@ private enum class HostListingEditorStep(val title: String, val shortTitle: Stri
     REVIEW("Review & Publish", "Review"),
 }
 
-private fun suggestedListingPricing(carType: String, year: Int): Pair<Int, Int> {
-    val base = when (carType.trim().lowercase()) {
-        "luxury" -> 520
-        "van" -> 360
-        "pickup" -> 340
-        "suv" -> 310
-        "coupe" -> 290
-        "hatchback" -> 220
-        else -> 250
-    }
-    val lower = max(120, base + ((year - 2018) * 8))
-    return lower to (lower + 70)
-}
-
 private fun <T> List<T>.moveItem(fromIndex: Int, toIndex: Int): List<T> {
     if (fromIndex == toIndex || fromIndex !in indices || toIndex !in indices) return this
     val mutable = toMutableList()
@@ -7967,7 +8222,11 @@ private fun calculatePhotoReorderTarget(fromIndex: Int, dragOffset: Offset, tota
 }
 
 @Composable
-private fun HostListingProgressHeader(currentStep: HostListingEditorStep) {
+private fun HostListingProgressHeader(
+    currentStep: HostListingEditorStep,
+    furthestStepIndex: Int,
+    onStepSelected: (HostListingEditorStep) -> Unit,
+) {
     Card(
         shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(containerColor = LocalHayameColors.current.cardBackground),
@@ -7988,21 +8247,40 @@ private fun HostListingProgressHeader(currentStep: HostListingEditorStep) {
                 fontWeight = FontWeight.ExtraBold,
                 color = LocalHayameColors.current.brandNavy,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // Every step reached so far can be tapped to jump straight to it.
+            Row(
+                modifier = Modifier.coachTarget("listing.progress"),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
                 HostListingEditorStep.entries.forEach { step ->
+                    val done = step.ordinal <= currentStep.ordinal
+                    val reached = step.ordinal <= furthestStepIndex
+                    val brandBlue = LocalHayameColors.current.brandBlue
                     Column(
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(
+                                enabled = reached && step != currentStep,
+                                onClickLabel = "Go to ${step.title}",
+                            ) { onStepSelected(step) }
+                            .padding(horizontal = 2.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Surface(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(8.dp),
-                            color = if (step.ordinal <= currentStep.ordinal) LocalHayameColors.current.brandBlue else Color.White,
+                            color = when {
+                                done -> brandBlue
+                                // Reached earlier, then stepped back: still open to a tap.
+                                reached -> brandBlue.copy(alpha = 0.35f)
+                                else -> LocalHayameColors.current.fieldBackground
+                            },
                             shape = RoundedCornerShape(999.dp),
                             border = BorderStroke(
                                 1.dp,
-                                if (step.ordinal <= currentStep.ordinal) LocalHayameColors.current.brandBlue else LocalHayameColors.current.border,
+                                if (done) brandBlue else if (reached) brandBlue.copy(alpha = 0.35f) else LocalHayameColors.current.border,
                             ),
                         ) {}
                         Text(
@@ -8067,10 +8345,15 @@ private fun HostListingStepCard(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-private fun HostHeroPriceField(value: String, onValueChange: (String) -> Unit, suggestionText: String) {
+private fun HostHeroPriceField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    fieldModifier: Modifier = Modifier,
+) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(text = "Daily price", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = LocalHayameColors.current.brandNavy)
         Surface(
+            modifier = fieldModifier,
             color = LocalHayameColors.current.brandLight,
             shape = RoundedCornerShape(22.dp),
             border = BorderStroke(1.dp, LocalHayameColors.current.brandBlue.copy(alpha = 0.14f)),
@@ -8083,9 +8366,17 @@ private fun HostHeroPriceField(value: String, onValueChange: (String) -> Unit, s
                 Text("GHS", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = LocalHayameColors.current.brandBlue)
                 OutlinedTextField(
                     value = value,
-                    onValueChange = { onValueChange(it.filter(Char::isDigit)) },
+                    onValueChange = onValueChange,
                     modifier = Modifier.weight(1f),
                     textStyle = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold, color = LocalHayameColors.current.brandNavy),
+                    // Empty until typed: the host has to choose the price.
+                    placeholder = {
+                        Text(
+                            "0",
+                            style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
+                            color = LocalHayameColors.current.mutedText.copy(alpha = 0.55f),
+                        )
+                    },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     shape = RoundedCornerShape(16.dp),
@@ -8093,7 +8384,7 @@ private fun HostHeroPriceField(value: String, onValueChange: (String) -> Unit, s
                 Text("/ day", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold, color = LocalHayameColors.current.mutedText)
             }
         }
-        Text(text = suggestionText, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = LocalHayameColors.current.brandBlue)
+        // No suggested range: the old one was a fixed guess far below real prices.
         Text(
             text = "This is the main number guests notice first, so keep it competitive and easy to justify.",
             style = MaterialTheme.typography.bodyMedium,
@@ -8102,33 +8393,69 @@ private fun HostHeroPriceField(value: String, onValueChange: (String) -> Unit, s
     }
 }
 
+/**
+ * Seats: minus and plus buttons with the number between them, which can also be
+ * tapped and typed (a bus has too many seats to tap one at a time).
+ */
 @Composable
-private fun HostSeatsStepper(seats: Int, onSeatsChange: (Int) -> Unit) {
+private fun HostSeatsStepper(seatsText: String, maxSeats: Int, onSeatsTextChange: (String) -> Unit) {
+    val colors = LocalHayameColors.current
+    val current = seatsText.trim().toIntOrNull()
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(text = "Seats", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = LocalHayameColors.current.brandNavy)
+        Text(text = "Seats", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = colors.brandNavy)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(LocalHayameColors.current.brandLight, RoundedCornerShape(16.dp))
+                .background(colors.brandLight, RoundedCornerShape(16.dp))
                 .padding(14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             SecondaryPillButton(text = "-", modifier = Modifier.widthIn(min = 56.dp)) {
-                onSeatsChange(max(2, seats - 1))
+                onSeatsTextChange(((current ?: 5) - 1).coerceIn(2, maxSeats).toString())
             }
-            Text(
-                text = "$seats seats",
+            Row(
                 modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.ExtraBold,
-                color = LocalHayameColors.current.brandBlue,
-                textAlign = TextAlign.Center,
-            )
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                BasicTextField(
+                    value = seatsText,
+                    onValueChange = { onSeatsTextChange(it.filter(Char::isDigit).take(2)) },
+                    modifier = Modifier
+                        .width(54.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(colors.cardBackground)
+                        .border(1.dp, colors.border, RoundedCornerShape(10.dp))
+                        .padding(vertical = 7.dp)
+                        .semantics { contentDescription = "Number of seats" },
+                    textStyle = MaterialTheme.typography.titleMedium.copy(
+                        fontFamily = ManropeFamily,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = colors.brandBlue,
+                        textAlign = TextAlign.Center,
+                    ),
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    cursorBrush = SolidColor(colors.brandBlue),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "seats",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = colors.brandBlue,
+                )
+            }
             SecondaryPillButton(text = "+", modifier = Modifier.widthIn(min = 56.dp)) {
-                onSeatsChange(min(8, seats + 1))
+                onSeatsTextChange(((current ?: 5) + 1).coerceIn(2, maxSeats).toString())
             }
         }
+        Text(
+            text = "Tap the number to type it. Up to $maxSeats seats for this car type.",
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.mutedText,
+        )
     }
 }
 
@@ -8180,11 +8507,11 @@ private fun HostListingBottomBar(
 }
 
 @Composable
-private fun HostListingSummaryCard(title: String, lines: List<String>, onEdit: () -> Unit) {
+private fun HostListingSummaryCard(title: String, lines: List<String>, onEdit: () -> Unit, editModifier: Modifier = Modifier) {
     HostListingStepCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(text = title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = LocalHayameColors.current.brandNavy, modifier = Modifier.weight(1f))
-            TextButton(onClick = onEdit) {
+            TextButton(onClick = onEdit, modifier = editModifier) {
                 Text("Edit")
             }
         }
@@ -8327,6 +8654,197 @@ private fun SelectionTextField(
                             expanded = false
                         },
                     )
+                }
+            }
+        }
+    }
+}
+
+/** The long lists in the listing form that open a searchable picker. */
+private enum class ListingPickerTarget(val title: String, val searchHint: String) {
+    BRAND("Brand", "Search brands"),
+    MODEL("Model", "Search models"),
+    CITY("City", "Search cities"),
+}
+
+/** Matches anywhere in the name, ignoring case; names that start with the text come first. */
+private fun filterPickerOptions(options: List<String>, query: String): List<String> {
+    val text = query.trim()
+    if (text.isEmpty()) return options
+    val (starting, containing) = options
+        .filter { it.contains(text, ignoreCase = true) }
+        .partition { it.startsWith(text, ignoreCase = true) }
+    return starting + containing
+}
+
+/**
+ * A form field for a long list. It looks like the other fields, but a tap opens
+ * [SearchablePickerSheet] instead of a menu that has to be scrolled.
+ */
+@Composable
+private fun SearchPickerField(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    hint: String? = null,
+    onClick: () -> Unit,
+) {
+    val colors = LocalHayameColors.current
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box {
+            OutlinedTextField(
+                value = value,
+                onValueChange = {},
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text(label) },
+                readOnly = true,
+                enabled = enabled,
+                trailingIcon = {
+                    Icon(Icons.Outlined.Search, contentDescription = null, tint = if (enabled) colors.brandBlue else colors.mutedText)
+                },
+                shape = RoundedCornerShape(16.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = colors.brandNavy,
+                    unfocusedTextColor = colors.brandNavy,
+                    focusedLabelColor = colors.brandBlue,
+                    unfocusedLabelColor = colors.mutedText,
+                    focusedBorderColor = colors.brandBlue,
+                    unfocusedBorderColor = colors.border,
+                    cursorColor = colors.brandBlue,
+                    focusedContainerColor = colors.cardBackground,
+                    unfocusedContainerColor = colors.cardBackground,
+                    disabledContainerColor = colors.cardBackground,
+                    disabledBorderColor = colors.border,
+                    disabledLabelColor = colors.mutedText,
+                    disabledTextColor = colors.mutedText,
+                ),
+            )
+            // The whole field is the button; the text field underneath never takes focus.
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .clip(RoundedCornerShape(16.dp))
+                    .clickable(
+                        enabled = enabled,
+                        role = Role.Button,
+                        onClickLabel = "Choose ${label.lowercase()}",
+                        onClick = onClick,
+                    ),
+            )
+        }
+        if (!hint.isNullOrBlank()) {
+            Text(text = hint, style = MaterialTheme.typography.bodySmall, color = colors.mutedText)
+        }
+    }
+}
+
+/**
+ * A bottom sheet with a search box and a list. The box is focused as the sheet
+ * opens, the list narrows as the host types, and a tap chooses a row and closes.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SearchablePickerSheet(
+    title: String,
+    searchHint: String,
+    options: List<String>,
+    selected: String,
+    onSelect: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = LocalHayameColors.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var query by remember { mutableStateOf("") }
+    val focusRequester = remember { FocusRequester() }
+    val choices = remember(options) { options.filter { it.isNotBlank() }.sortedWith(String.CASE_INSENSITIVE_ORDER) }
+    val results = remember(choices, query) { filterPickerOptions(choices, query) }
+
+    LaunchedEffect(Unit) {
+        // Wait for the sheet to settle, or the keyboard request is dropped.
+        delay(280)
+        runCatching { focusRequester.requestFocus() }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = colors.cardBackground,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .fillMaxHeight(0.92f)
+                .imePadding(),
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = colors.brandNavy,
+                modifier = Modifier.padding(horizontal = 20.dp),
+            )
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                    .focusRequester(focusRequester),
+                placeholder = { Text(searchHint) },
+                leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null, tint = colors.mutedText) },
+                trailingIcon = {
+                    if (query.isNotEmpty()) {
+                        IconButton(onClick = { query = "" }) {
+                            Icon(Icons.Outlined.Close, contentDescription = "Clear search", tint = colors.mutedText)
+                        }
+                    }
+                },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Search),
+                shape = RoundedCornerShape(16.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = colors.brandNavy,
+                    unfocusedTextColor = colors.brandNavy,
+                    focusedBorderColor = colors.brandBlue,
+                    unfocusedBorderColor = colors.border,
+                    cursorColor = colors.brandBlue,
+                    focusedContainerColor = colors.fieldBackground,
+                    unfocusedContainerColor = colors.fieldBackground,
+                ),
+            )
+            LazyColumn(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                if (results.isEmpty()) {
+                    item(key = "none") {
+                        Text(
+                            text = "No matches",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = colors.mutedText,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 18.dp),
+                        )
+                    }
+                }
+                items(results, key = { it }) { option ->
+                    val isSelected = option.equals(selected, ignoreCase = true)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onSelect(option) }
+                            .padding(horizontal = 20.dp, vertical = 15.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = option,
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (isSelected) colors.brandBlue else colors.brandNavy,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (isSelected) {
+                            Icon(Icons.Outlined.Check, contentDescription = "Selected", tint = colors.brandBlue, modifier = Modifier.size(20.dp))
+                        }
+                    }
+                    HorizontalDivider(color = colors.border, modifier = Modifier.padding(horizontal = 20.dp))
                 }
             }
         }

@@ -401,3 +401,26 @@ a:hover {
     font-size: 16px !important;
   }
 }
+
+/* Seasonal themes: the bulbs on the header's string of lights glow in two
+   alternating groups. Still when the visitor prefers reduced motion. */
+@keyframes seasonal-twinkle {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+.seasonal-twinkle {
+  animation: seasonal-twinkle 2.6s ease-in-out infinite;
+}
+.seasonal-twinkle-late {
+  animation-delay: -1.3s;
+}
+@media (prefers-reduced-motion: reduce) {
+  .seasonal-twinkle {
+    animation: none;
+  }
+}

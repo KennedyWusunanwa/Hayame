@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+
 package com.hayame.app.ui.components
 
 import android.content.Context
@@ -22,6 +24,8 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -103,7 +107,13 @@ import kotlin.math.roundToInt
 
 data class CoachStep(val targetId: String, val title: String, val message: String)
 
-internal data class CoachTourState(val id: String, val steps: List<CoachStep>, val index: Int) {
+internal data class CoachTourState(
+    val id: String,
+    val steps: List<CoachStep>,
+    val index: Int,
+    /** Scroll each step's control into view before lighting it (forms taller than the screen). */
+    val bringIntoView: Boolean = false,
+) {
     val step: CoachStep get() = steps[index]
     val isLast: Boolean get() = index == steps.lastIndex
 }
@@ -116,6 +126,7 @@ class CoachMarkController(context: Context) {
     private var pending: CoachTourState? = null
 
     internal val targets = mutableStateMapOf<String, Rect>()
+    private val requesters = mutableMapOf<String, BringIntoViewRequester>()
     internal var rootSize by mutableStateOf(IntSize.Zero)
 
     var enabled by mutableStateOf(prefs.getBoolean(KEY_ENABLED, true))
@@ -135,14 +146,28 @@ class CoachMarkController(context: Context) {
 
     internal fun unregister(id: String) {
         targets.remove(id)
+        requesters.remove(id)
     }
 
-    /** Starts [tourId] if tips are on, it hasn't been seen and some targets are on screen. */
-    internal fun request(tourId: String, steps: List<CoachStep>): Boolean {
+    internal fun registerRequester(id: String, requester: BringIntoViewRequester) {
+        requesters[id] = requester
+    }
+
+    /** Scrolls the control for [id] into view, if it sits in something that scrolls. */
+    internal suspend fun bringIntoView(id: String) {
+        runCatching { requesters[id]?.bringIntoView() }
+    }
+
+    /**
+     * Starts [tourId] if tips are on, it hasn't been seen and some targets are on screen.
+     * With [bringIntoView], controls further down a scrolling page count too: each is
+     * scrolled into view when its step comes up.
+     */
+    internal fun request(tourId: String, steps: List<CoachStep>, bringIntoView: Boolean = false): Boolean {
         if (!enabled || tourId in seen || tour != null || showWelcome) return false
-        val visible = steps.filter { isOnScreen(it.targetId) }
+        val visible = steps.filter { if (bringIntoView) targets.containsKey(it.targetId) else isOnScreen(it.targetId) }
         if (visible.isEmpty()) return false
-        val state = CoachTourState(tourId, visible, 0)
+        val state = CoachTourState(tourId, visible, 0, bringIntoView)
         if (welcomeDone) {
             tour = state
         } else {
@@ -259,12 +284,16 @@ fun Modifier.coachTarget(id: String): Modifier = composed {
     if (controller == null) {
         Modifier
     } else {
+        val requester = remember { BringIntoViewRequester() }
         DisposableEffect(controller, id) {
+            controller.registerRequester(id, requester)
             onDispose { controller.unregister(id) }
         }
-        Modifier.onGloballyPositioned { coordinates ->
-            if (coordinates.isAttached) controller.register(id, coordinates.boundsInRoot())
-        }
+        Modifier
+            .bringIntoViewRequester(requester)
+            .onGloballyPositioned { coordinates ->
+                if (coordinates.isAttached) controller.register(id, coordinates.boundsInRoot())
+            }
     }
 }
 
@@ -273,14 +302,14 @@ fun Modifier.coachTarget(id: String): Modifier = composed {
  * screen has settled and stops if the screen goes away.
  */
 @Composable
-fun CoachTour(id: String, steps: List<CoachStep>, delayMillis: Long = 800L) {
+fun CoachTour(id: String, steps: List<CoachStep>, delayMillis: Long = 800L, bringIntoView: Boolean = false) {
     val controller = LocalCoachMarks.current ?: return
     if (!controller.enabled || controller.hasSeen(id)) return
     LaunchedEffect(controller, id) {
         delay(delayMillis)
         // Targets may still be loading; try a few times before giving up for now.
         repeat(6) {
-            if (controller.hasSeen(id) || controller.request(id, steps)) return@LaunchedEffect
+            if (controller.hasSeen(id) || controller.request(id, steps, bringIntoView)) return@LaunchedEffect
             delay(700)
         }
     }
@@ -355,9 +384,14 @@ private fun CoachSpotlight(controller: CoachMarkController, tour: CoachTourState
     val haptics = LocalHapticFeedback.current
     val root = controller.rootSize
 
+    if (tour.bringIntoView) {
+        LaunchedEffect(tour.id, tour.index) { controller.bringIntoView(tour.step.targetId) }
+    }
+
     val lastBounds = remember { Remembered(Rect.Zero) }
     val liveBounds = controller.targets[tour.step.targetId]
-    if (liveBounds != null) lastBounds.value = liveBounds
+    // A control scrolled out of sight reports an empty box: keep the last real one until it is back.
+    if (liveBounds != null && (liveBounds.width > 1f || lastBounds.value == Rect.Zero)) lastBounds.value = liveBounds
     val padding = with(density) { 6.dp.toPx() }
     val edge = with(density) { 6.dp.toPx() }
     // Full-width controls keep their ring on screen.

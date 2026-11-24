@@ -10,6 +10,7 @@ import { NavigationLoader } from "@/components/navigation-loader";
 import { PageTransition } from "@/components/page-transition";
 import { MessagingProvider } from "@/components/messages/messaging-provider";
 import { ConsentBanner } from "@/components/consent-banner";
+import { SeasonalDecor } from "@/components/seasonal/seasonal-decor";
 import { socialImageAlt } from "@/components/seo/social-preview-image";
 import { resolveSiteUrl } from "@/lib/site-url";
 
@@ -106,6 +107,7 @@ export default function RootLayout({
             <SiteChrome>
               <AndroidAppNudge />
               <Navbar />
+              <SeasonalDecor />
             </SiteChrome>
             <Suspense fallback={null}>
               <NavigationLoader />

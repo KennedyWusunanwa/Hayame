@@ -875,10 +875,11 @@ fun HostBookingsScreen(
     onBack: () -> Unit,
     onOpenConversation: (String) -> Unit = {},
 ) {
+    // A new id (it was "hostBookings"): every booking now waits for approval by default.
     CoachTour(
-        id = "hostBookings",
+        id = "hostBookingsApproval",
         steps = listOf(
-            CoachStep("hostBookings.segment", "Requests first", "New requests wait here until you approve or decline."),
+            CoachStep("hostBookings.segment", "Requests first", "Every booking waits here for your approval unless you turn on Instant Book for a car."),
         ),
     )
     val bookingsState by viewModel.bookingsState.collectAsState()

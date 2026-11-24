@@ -68,6 +68,9 @@ struct RenterTabShell: View {
     private func renterStack<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
         NavigationStack {
             content()
+                // Seasonal lights and snow: on the tab's own page only, so
+                // pushed screens stay plain. Nothing when no theme is live.
+                .seasonalRootDecor()
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     if !HayameScreenshotMode.hidesTabBar {
                         HayameBottomTabBar(selection: $appState.renterTab, items: renterTabItems)
@@ -715,6 +718,9 @@ struct RenterHomeScreen: View {
                         appState.renterTab = .inbox
                     }
                 )
+
+                // The season's greeting, when a theme is live and until it is closed.
+                SeasonalGreetingBanner()
 
                 HStack(spacing: 4) {
                     TextField("Car, city, or host...", text: $homeSearchText)

@@ -643,6 +643,8 @@ struct CarDetailScreen: View {
                 }
                 .buttonStyle(.plain)
             }
+            // The first length offered is the car's minimum trip.
+            .coachMark("detail.rules")
 
             Divider().overlay(HayameTheme.cardStroke)
 

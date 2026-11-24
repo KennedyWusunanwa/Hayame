@@ -50,6 +50,10 @@ final class CoachMarkCenter: ObservableObject {
     /// Tours asked for by screens that are still showing, so they can start
     /// once whatever is covering the app (see `setHeld`) goes away.
     private var requested: [String: CoachTour] = [:]
+    /// Tours that were asked for while none of their buttons was on screen
+    /// (the trip area sits below the fold of the booking's second step). They
+    /// start once one of those buttons is scrolled into view.
+    private var waiting: Set<String> = []
     private var held = false
     private var seen: Set<String>
     private var welcomeDone: Bool
@@ -74,6 +78,11 @@ final class CoachMarkCenter: ObservableObject {
         suppressed = args.contains("-HAYAME_SCREENSHOT_ROUTE") && !args.contains("-HAYAME_SHOW_TIPS")
         #if DEBUG
         if args.contains("-HAYAME_TIPS_SKIP_WELCOME") { welcomeDone = true }
+        // `-HAYAME_TIPS_SEEN <id>[,<id>...]` marks tours as already seen for this run, so a
+        // capture of one screen's tips is not held up by the tips of the screens before it.
+        if let index = args.firstIndex(of: "-HAYAME_TIPS_SEEN"), args.indices.contains(index + 1) {
+            seen.formUnion(args[index + 1].split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) })
+        }
         if let index = args.firstIndex(of: "-HAYAME_TIPS_ADVANCE_AFTER"), args.indices.contains(index + 1) {
             debugAdvanceInterval = Double(args[index + 1])
         }
@@ -102,6 +111,29 @@ final class CoachMarkCenter: ObservableObject {
         if let active, active.phase == .tip, active.step.target == id, activeFrame != frame {
             activeFrame = frame
         }
+        startWaitingTours(for: id, frame: frame)
+    }
+
+    /// A button has moved: if it is now on screen and a tour was waiting for
+    /// it, ask for that tour again.
+    private func startWaitingTours(for target: String, frame: CGRect) {
+        guard !waiting.isEmpty, active == nil, !held, Self.isOnScreen(frame) else { return }
+        for tourID in Array(waiting) {
+            guard let tour = requested[tourID] else {
+                waiting.remove(tourID)
+                continue
+            }
+            guard pending[tourID] == nil, tour.steps.contains(where: { $0.target == target }) else { continue }
+            waiting.remove(tourID)
+            request(tour)
+        }
+    }
+
+    /// Enough of the button shows to point at it.
+    private static func isOnScreen(_ frame: CGRect) -> Bool {
+        guard frame.width > 1, frame.height > 1 else { return false }
+        let visible = frame.intersection(screenBounds.insetBy(dx: 0, dy: 44))
+        return !visible.isNull && visible.height >= min(frame.height * 0.6, frame.height - 1)
     }
 
     func remove(_ id: String) {
@@ -124,6 +156,7 @@ final class CoachMarkCenter: ObservableObject {
 
     func cancel(_ tourID: String) {
         requested[tourID] = nil
+        waiting.remove(tourID)
         pending[tourID]?.cancel()
         pending[tourID] = nil
         if active?.tour.id == tourID {
@@ -155,13 +188,15 @@ final class CoachMarkCenter: ObservableObject {
     private func start(_ tour: CoachTour) {
         pending[tour.id] = nil
         guard !held, active == nil, tipsEnabled, !seen.contains(tour.id) else { return }
-        let screen = Self.screenBounds.insetBy(dx: 0, dy: 44)
         let steps = tour.steps.filter { step in
-            guard let frame = frames[step.target], frame.width > 1, frame.height > 1 else { return false }
-            let visible = frame.intersection(screen)
-            return !visible.isNull && visible.height >= min(frame.height * 0.6, frame.height - 1)
+            guard let frame = frames[step.target] else { return false }
+            return Self.isOnScreen(frame)
         }
-        guard !steps.isEmpty else { return }
+        guard !steps.isEmpty else {
+            // Nothing to point at yet: try again when one of them scrolls into view.
+            if requested[tour.id] != nil { waiting.insert(tour.id) }
+            return
+        }
         withAnimation(HayameMotion.settle) {
             active = Active(tour: tour, steps: steps, index: 0, phase: welcomeDone ? .tip : .welcome)
             activeFrame = welcomeDone ? frames[steps[0].target] : nil
@@ -636,7 +671,7 @@ extension CoachTour {
     static let home = CoachTour(id: "home", steps: [
         CoachStep(target: "home.search", title: "Search anything", message: "Look up a car, a city or a host, then tap the magnifier."),
         CoachStep(target: "home.filters", title: "Fine-tune results", message: "Set price, seats, delivery and more."),
-        CoachStep(target: "home.categories", title: "Browse by body type", message: "Tap a type to filter instantly. The most popular types come first."),
+        CoachStep(target: "home.categories", title: "Browse by body type", message: "Tap a type to filter instantly: SUVs, saloons, buses and more. The most popular come first."),
         CoachStep(target: "home.location", title: "Change area", message: "Pick the city you're browsing in to see cars near you.")
     ])
 
@@ -645,18 +680,30 @@ extension CoachTour {
         CoachStep(target: "explore.layout", title: "Grid or list", message: "Switch how listings are shown.")
     ])
 
-    static let carDetail = CoachTour(id: "carDetail", steps: [
+    /// A new id (it was "carDetail") so renters who saw the old tour are also
+    /// shown the trip rules: the minimum trip and cars that stay in Greater Accra.
+    static let carDetail = CoachTour(id: "carDetailRules", steps: [
         CoachStep(target: "detail.photos", title: "Swipe the photos", message: "Tap a photo to see it full screen."),
         CoachStep(target: "detail.trip", title: "Your trip", message: "Tap the pencil to change dates or where you'll drive. The price updates as you go."),
+        CoachStep(target: "detail.rules", title: "Trip rules", message: "Each car has a minimum trip, and some stay within Greater Accra. Check here before you pick dates."),
         CoachStep(target: "detail.host", title: "Talk to the host", message: "Ask about pickup or delivery before you book."),
         CoachStep(target: "detail.book", title: "Ready when you are", message: "Book now walks you through dates, handoff and payment.")
     ])
 
-    static let booking = CoachTour(id: "booking", scope: "booking", steps: [
+    /// A new id (it was "booking"): trips now start tomorrow at the earliest,
+    /// every car has a minimum trip, and some stay within Greater Accra.
+    static let booking = CoachTour(id: "bookingRules", scope: "booking", steps: [
         CoachStep(target: "booking.progress", title: "Four quick steps", message: "Go back anytime. Nothing is charged until the last step."),
-        CoachStep(target: "booking.dates", title: "Tap a date to change it", message: "Days that are already booked are blocked."),
+        CoachStep(target: "booking.dates", title: "Pick your dates", message: "Trips start tomorrow at the earliest. Booked days are blocked, and the car's minimum trip applies."),
+        bookingAreaStep,
         CoachStep(target: "booking.total", title: "Always see the cost", message: "This updates as you choose. Fees and the deposit show before you pay.")
     ])
+
+    private static let bookingAreaStep = CoachStep(target: "booking.area", title: "Where you'll drive", message: "Tell the host where the car is going. Some cars stay within Greater Accra; others add a charge for other regions.")
+
+    /// The trip area is on the booking's second step, out of sight when the
+    /// tour above runs on the first, so its tip is asked for again there.
+    static let bookingArea = CoachTour(id: "bookingRulesArea", scope: "booking", steps: [bookingAreaStep])
 
     static let trips = CoachTour(id: "trips", steps: [
         CoachStep(target: "trips.segment", title: "Upcoming and past", message: "Switch between trips ahead and trips you've taken."),
@@ -689,8 +736,28 @@ extension CoachTour {
         CoachStep(target: "hostCars.row", title: "Manage each car", message: "Edit details, photos and the days it's available.")
     ])
 
-    static let hostBookings = CoachTour(id: "hostBookings", steps: [
-        CoachStep(target: "hostBookings.segment", title: "Requests first", message: "New requests wait here until you approve or decline.")
+    /// A new id (it was "hostBookings"): Instant Book is now off unless the
+    /// host turns it on, so every booking waits for approval.
+    static let hostBookings = CoachTour(id: "hostBookingsApproval", steps: [
+        CoachStep(target: "hostBookings.segment", title: "Requests first", message: "Every booking waits here for your approval unless you turn on Instant Book for a car.")
+    ])
+
+    // The listing form: one tour per step, asked for when that step shows.
+    // They run inside the form's own cover, hence their own scope.
+
+    static let listingBasics = CoachTour(id: "listingBasics", scope: "listing", steps: [
+        CoachStep(target: "listing.progress", title: "Seven short steps", message: "Tap a bar to go back to a step you have done. Your draft saves as you go."),
+        CoachStep(target: "listing.brand", title: "Type to find it", message: "Tap Brand or Model, then type a few letters to find yours.")
+    ])
+
+    static let listingPricing = CoachTour(id: "listingPricing", scope: "listing", steps: [
+        CoachStep(target: "listing.price", title: "Your daily price", message: "Type what guests pay per day. Nothing is filled in for you."),
+        CoachStep(target: "listing.minTrip", title: "Shortest trip you accept", message: "Pick 2, 3, 4 or 5 days, or tap More. Guests cannot book shorter trips."),
+        CoachStep(target: "listing.outside", title: "Trips outside Greater Accra", message: "Switch it off to keep the car in Accra, or add a one-time charge for other regions.")
+    ])
+
+    static let listingReview = CoachTour(id: "listingReview", scope: "listing", steps: [
+        CoachStep(target: "listing.reviewEdit", title: "Fix anything in one tap", message: "Edit opens that step, then brings you straight back here.")
     ])
 
     /// A new id (it was "hostEarnings") so hosts who saw the old two-step tour
