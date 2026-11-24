@@ -14,6 +14,19 @@ export type SeasonalThemeDefinition = {
   description: string;
   defaultGreeting: string;
   defaultMessage: string;
+  /**
+   * A day inside the season with a greeting of its own, shown only on that
+   * date in Ghana (GMT): Christmas Day for the Christmas theme. On every other
+   * day the theme shows its everyday greeting.
+   */
+  specialDay?: {
+    /** 0 = January. */
+    month: number;
+    day: number;
+    label: string;
+    defaultGreeting: string;
+    defaultMessage: string;
+  };
   /** Suggested run for the season that is coming up, as GMT instants. */
   suggestedWindow: (now: Date) => { startsAt: string; endsAt: string };
 };
@@ -23,9 +36,16 @@ export const SEASONAL_THEMES: SeasonalThemeDefinition[] = [
     key: "christmas",
     name: "Christmas",
     description:
-      "Falling snow, a string of lights and a Merry Christmas greeting on the website and in both apps, plus a snowy splash screen in the apps.",
-    defaultGreeting: "Merry Christmas",
+      'Falling snow, a string of lights and a holiday greeting on the website and in both apps, plus a snowy splash screen in the apps. "Merry Christmas" shows on Christmas Day only.',
+    defaultGreeting: "Season's greetings",
     defaultMessage: "Wishing you a joyful season from all of us at Hayame.",
+    specialDay: {
+      month: 11,
+      day: 25,
+      label: "Christmas Day (25 December)",
+      defaultGreeting: "Merry Christmas",
+      defaultMessage: "Wishing you a merry Christmas from all of us at Hayame.",
+    },
     suggestedWindow: (now) => {
       // 1 December to the morning of 27 December; next year's once this one has passed.
       const year =
@@ -46,8 +66,12 @@ export type SeasonalThemeSetting = {
   startsAt: string | null;
   /** ISO instant. null = stays on until an admin turns it off. */
   endsAt: string | null;
+  /** Shown every day of the season except the special day. */
   greeting: string;
   message: string;
+  /** Shown on the special day only (Christmas Day); empty without one. */
+  dayGreeting: string;
+  dayMessage: string;
   updatedAt: string | null;
   updatedBy: string | null;
 };
@@ -83,6 +107,8 @@ export function defaultSeasonalSetting(
     endsAt: null,
     greeting: definition.defaultGreeting,
     message: definition.defaultMessage,
+    dayGreeting: definition.specialDay?.defaultGreeting ?? "",
+    dayMessage: definition.specialDay?.defaultMessage ?? "",
     updatedAt: null,
     updatedBy: null,
   };
@@ -111,16 +137,33 @@ export function normalizeSeasonalSettings(raw: unknown): SeasonalThemeSettings {
   const settings: SeasonalThemeSettings = {};
   for (const definition of SEASONAL_THEMES) {
     const entry = (stored?.[definition.key] ?? {}) as Record<string, unknown>;
+    const day = definition.specialDay;
+    // Saved before the special day existed: "Merry Christmas" was the one
+    // greeting. It now belongs to Christmas Day; the season gets its default.
+    const legacy =
+      day &&
+      entry.dayGreeting === undefined &&
+      entry.greeting === day.defaultGreeting;
     settings[definition.key] = {
       enabled: entry.enabled === true,
       startsAt: isoOrNull(entry.startsAt),
       endsAt: isoOrNull(entry.endsAt),
       greeting: cleanText(
-        entry.greeting,
+        legacy ? "" : entry.greeting,
         definition.defaultGreeting,
         GREETING_MAX,
       ),
-      message: cleanText(entry.message, definition.defaultMessage, MESSAGE_MAX),
+      message: cleanText(
+        legacy ? "" : entry.message,
+        definition.defaultMessage,
+        MESSAGE_MAX,
+      ),
+      dayGreeting: day
+        ? cleanText(entry.dayGreeting, day.defaultGreeting, GREETING_MAX)
+        : "",
+      dayMessage: day
+        ? cleanText(entry.dayMessage, day.defaultMessage, MESSAGE_MAX)
+        : "",
       updatedAt: isoOrNull(entry.updatedAt),
       updatedBy: typeof entry.updatedBy === "string" ? entry.updatedBy : null,
     };
@@ -140,6 +183,17 @@ export function seasonalThemeStatus(
   return "live";
 }
 
+/** Whether `now` falls on the theme's special day, in Ghana time (GMT). */
+export function isSpecialDay(
+  definition: SeasonalThemeDefinition,
+  now: Date = new Date(),
+) {
+  const day = definition.specialDay;
+  return Boolean(
+    day && now.getUTCMonth() === day.month && now.getUTCDate() === day.day,
+  );
+}
+
 /** Themes that are on now or still to come: live ones first, then by start. */
 export function publicSeasonalThemes(
   settings: SeasonalThemeSettings,
@@ -156,8 +210,12 @@ export function publicSeasonalThemes(
         theme: {
           key: definition.key,
           name: definition.name,
-          greeting: setting.greeting,
-          message: setting.message,
+          greeting: isSpecialDay(definition, now)
+            ? setting.dayGreeting
+            : setting.greeting,
+          message: isSpecialDay(definition, now)
+            ? setting.dayMessage
+            : setting.message,
           starts_at: setting.startsAt,
           ends_at: setting.endsAt,
         },
@@ -233,7 +291,14 @@ export function parseSeasonalThemeForm(
   );
   const startsAt = parseGmtInput(formData.get("starts_at"));
   const endsAt = parseGmtInput(formData.get("ends_at"));
-  const base = { ...current, greeting, message };
+  const day = definition.specialDay;
+  const dayGreeting = day
+    ? cleanText(formData.get("day_greeting"), day.defaultGreeting, GREETING_MAX)
+    : "";
+  const dayMessage = day
+    ? cleanText(formData.get("day_message"), day.defaultMessage, MESSAGE_MAX)
+    : "";
+  const base = { ...current, greeting, message, dayGreeting, dayMessage };
 
   if (intent === "save") return { ok: true, intent, setting: base };
   if (intent === "off") {
