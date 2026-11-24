@@ -135,6 +135,10 @@ let steps: [Step] = [
     Step(file: "07-your-car-your-income",
          lineOne: "Your car.", lineTwo: "Your income.", detail: "List your car and earn when it's free.",
          capture: "host-earnings", focus: CGRect(x: 0.03, y: 0.172, width: 0.94, height: 0.172)),
+    // New in 2.3: hosts set the minimum trip and where the car may go.
+    Step(file: "08-your-car-your-rules",
+         lineOne: "Your car.", lineTwo: "Your rules.", detail: "Set a minimum trip and where it can go.",
+         capture: "listing-pricing", focus: CGRect(x: 0.095, y: 0.613, width: 0.81, height: 0.236)),
 ]
 
 /// Shared measurements. `u` is one layout unit: 1% of the width, or less on
