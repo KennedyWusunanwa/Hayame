@@ -1,0 +1,28 @@
+import { NextResponse } from "next/server";
+import { publicSeasonalThemes } from "@/lib/seasonal-themes-core";
+import { getSeasonalThemeSettings } from "@/lib/seasonal-themes";
+
+export const dynamic = "force-dynamic";
+
+/**
+ * The seasonal themes that are on now or scheduled, for the website and both
+ * apps. Public and safe to cache for a minute; never fails (an error reads as
+ * "no theme"), because decorations must not break anything.
+ */
+export async function GET() {
+  const now = new Date();
+  let themes: ReturnType<typeof publicSeasonalThemes> = [];
+  try {
+    themes = publicSeasonalThemes(await getSeasonalThemeSettings(), now);
+  } catch {
+    themes = [];
+  }
+  return NextResponse.json(
+    { data: { server_time: now.toISOString(), themes } },
+    {
+      headers: {
+        "Cache-Control": "public, s-maxage=60, stale-while-revalidate=300",
+      },
+    },
+  );
+}

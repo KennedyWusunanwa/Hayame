@@ -5,7 +5,7 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { getRequestUser } from "@/lib/supabase/request-auth";
 import { availabilitySchema } from "@/lib/validators";
-import { getHostStatus } from "@/lib/host-status";
+import { checkHostAccess } from "@/lib/host-status";
 import { failJson } from "@/lib/api-errors";
 
 const BLOCKING_STATUSES = ["pending", "awaiting_host", "confirmed"];
@@ -160,11 +160,11 @@ export async function POST(req: Request) {
       if (!user)
         return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
 
-      const { isHost } = await getHostStatus(supabase as any, user.id);
-      if (!isHost) {
+      const hostAccess = await checkHostAccess(supabase as any, user.id);
+      if (!hostAccess.ok) {
         return NextResponse.json(
-          { message: "Host approval required" },
-          { status: 403 },
+          { message: hostAccess.message },
+          { status: hostAccess.status },
         );
       }
 

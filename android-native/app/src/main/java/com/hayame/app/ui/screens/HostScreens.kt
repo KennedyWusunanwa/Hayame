@@ -1,5 +1,7 @@
 package com.hayame.app.ui.screens
 
+import com.hayame.app.ui.seasonal.SeasonalGreetingCard
+import com.hayame.app.ui.seasonal.SeasonalThemeStore
 import com.hayame.app.ui.components.HayameRefreshBox
 import com.hayame.app.ui.components.coachTarget
 import com.hayame.app.ui.components.CoachTour
@@ -199,6 +201,9 @@ fun HostDashboardScreen(
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp),
             ) {
+                if (SeasonalThemeStore.active?.let { !SeasonalThemeStore.isGreetingDismissed(it) } == true) {
+                    item(key = "seasonal-greeting") { SeasonalGreetingCard() }
+                }
                 item(key = "header") {
                     StaggeredAppear(index = 0) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {

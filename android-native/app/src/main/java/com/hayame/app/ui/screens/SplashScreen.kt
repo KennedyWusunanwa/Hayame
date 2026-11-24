@@ -53,6 +53,21 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import com.hayame.app.R
+import com.hayame.app.ui.seasonal.SeasonalOrnament
+import com.hayame.app.ui.seasonal.SeasonalParticles
+import com.hayame.app.ui.seasonal.SeasonalSnowDrift
+import com.hayame.app.ui.seasonal.SeasonalSnowfall
+import com.hayame.app.ui.seasonal.SeasonalStringLights
+import com.hayame.app.ui.seasonal.SeasonalThemeStore
+import com.hayame.app.ui.theme.ManropeFamily
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.material3.Text
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.sp
 import com.hayame.app.ui.theme.LocalDarkMode
 import com.hayame.app.ui.theme.LocalHayameColors
 import kotlin.math.PI
@@ -137,13 +152,17 @@ fun SplashScreen() {
     SplashSystemBars(top = field.first(), bottom = field.last(), appColors = appColors, darkMode = darkMode)
 
     // One clock drives every layer, so each launch plays the same way.
-    val time by produceState(initialValue = if (reduceMotion) 10f else 0f) {
+    val clock = produceState(initialValue = if (reduceMotion) 10f else 0f) {
         if (reduceMotion) return@produceState
         val start = withFrameNanos { it }
         while (true) {
             withFrameNanos { now -> value = (now - start) / 1_000_000_000f }
         }
     }
+    val time by clock
+    // A seasonal theme, if one is on. Read from the list cached on the device, so
+    // it is known before the first frame and before any network call.
+    val seasonal = SeasonalThemeStore.active
 
     val bokeh = remember {
         listOf(
@@ -315,6 +334,27 @@ fun SplashScreen() {
             }
         }
 
+        if (seasonal != null) {
+            if (seasonal.spec.particles == SeasonalParticles.SNOW) {
+                SeasonalSnowfall(
+                    time = clock,
+                    color = seasonal.spec.palette.particle,
+                    modifier = Modifier.fillMaxSize(),
+                    count = 60,
+                    seed = 29,
+                )
+            }
+            if (SeasonalOrnament.SNOW_DRIFT in seasonal.spec.ornaments) {
+                // The drift settles in from below as the splash opens.
+                val risen = if (reduceMotion) 1f else easeOutCubic(((time - 0.15f) / 1.0f).coerceIn(0f, 1f))
+                SeasonalSnowDrift(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .graphicsLayer { translationY = (1f - risen) * size.height },
+                )
+            }
+        }
+
         // The settled logo breathes; it eases into that so nothing jumps at the hand-over.
         val settle = if (reduceMotion) 1f else ((time - SplashTimeline.SETTLE) / 0.8f).coerceIn(0f, 1f)
         val logoBreath = 1f + (0.025f * breath - 0.005f) * settle
@@ -327,6 +367,46 @@ fun SplashScreen() {
                 },
         ) {
             WordmarkReveal(width = logoWidth, time = time, darkMode = darkMode, reduceMotion = reduceMotion)
+        }
+
+        if (seasonal != null) {
+            if (SeasonalOrnament.STRING_LIGHTS in seasonal.spec.ornaments) {
+                val statusBar = with(LocalDensity.current) { splashStatusBarHeightPx(context).toDp() }
+                val lightsIn = if (reduceMotion) 1f else ((time - 0.2f) / 0.6f).coerceIn(0f, 1f)
+                SeasonalStringLights(
+                    time = clock,
+                    animate = !reduceMotion,
+                    palette = seasonal.spec.palette,
+                    wire = if (darkMode) Color(0xFF3C6E96) else Color(0xFF0A3A66),
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = statusBar + 4.dp)
+                        .fillMaxWidth()
+                        .height(36.dp)
+                        .graphicsLayer { alpha = lightsIn },
+                    scale = 1.45f,
+                )
+            }
+            // The greeting arrives once the car has settled into the logo.
+            val greetingIn = if (reduceMotion) 1f else easeOutCubic(((time - 1.9f) / 0.6f).coerceIn(0f, 1f))
+            val logoHeight = logoWidth * (WordmarkGeometry.DESIGN_HEIGHT / WordmarkGeometry.DESIGN_WIDTH)
+            Text(
+                text = seasonal.greeting,
+                color = Color.White,
+                fontFamily = ManropeFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 21.sp,
+                letterSpacing = 0.3.sp,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .offset(y = logoHeight / 2 + 30.dp)
+                    .graphicsLayer {
+                        alpha = greetingIn
+                        translationY = (1f - greetingIn) * 10.dp.toPx()
+                    },
+            )
         }
 
         val dotsAlpha = if (reduceMotion) 1f else ((time - SplashTimeline.DOTS_START) / 0.4f).coerceIn(0f, 1f)
@@ -353,6 +433,12 @@ fun SplashScreen() {
             }
         }
     }
+}
+
+/** The status bar's height, read from the system because the splash draws under it. */
+private fun splashStatusBarHeightPx(context: android.content.Context): Int {
+    val id = context.resources.getIdentifier("status_bar_height", "dimen", "android")
+    return if (id > 0) context.resources.getDimensionPixelSize(id) else (24 * context.resources.displayMetrics.density).roundToInt()
 }
 
 /** Keeps the status and navigation bars on the splash field while it shows. */

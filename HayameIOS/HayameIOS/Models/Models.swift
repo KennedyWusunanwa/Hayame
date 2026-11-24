@@ -602,7 +602,9 @@ struct ListingDraft: Hashable, Codable {
     var brand: String = ""
     var model: String = ""
     var year: Int = Calendar.current.component(.year, from: Date())
-    var price: Int = 300
+    /// 0 means not entered yet: a new listing starts with an empty price so the
+    /// host has to type one (a pre-filled 300 used to get published by mistake).
+    var price: Int = 0
     var region: String = ""
     var city: String = ""
     var carType: String = ""
@@ -628,8 +630,22 @@ struct ListingDraft: Hashable, Codable {
 }
 
 extension ListingDraft {
-    /// Choices offered in the listing editor.
-    static let minimumTripChoices = [1, 2, 3, 4, 5, 6, 7, 10, 14, 30]
+    /// Minimum-trip chips shown in the listing editor, and the longer or
+    /// shorter choices kept behind its "More" chip.
+    static let minimumTripPresets = [2, 3, 4, 5]
+    static let minimumTripMoreChoices = [1, 6, 7, 10, 14, 30]
+
+    /// Seats a listing of this body type may have: buses and vans seat more.
+    static func seatRange(forCarType carType: String) -> ClosedRange<Int> {
+        switch carType.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "bus": return 2...60
+        case "van": return 2...15
+        default: return 2...8
+        }
+    }
+
+    /// Largest outside-region charge the form accepts.
+    static let maxOutsideAccraFee = 20_000
 
     /// Shortest trip the host accepts, in days (1...30). New listings start
     /// at 2. Setting it keeps `allowOneDayBooking` in step for the server.

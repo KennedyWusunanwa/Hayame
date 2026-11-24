@@ -510,16 +510,38 @@ struct BookingSheet: View {
     }
 
     private func stepScroll<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        ScrollView(showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 18) {
-                content()
+        let stepContent = content()
+        return ScrollViewReader { proxy in
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 18) {
+                    stepContent
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+                .padding(.bottom, 28)
+                .id(Self.stepContentID)
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 8)
-            .padding(.bottom, 28)
+            .scrollDismissesKeyboard(.interactively)
+            #if DEBUG
+            .onAppear { Self.debugScrollToEndIfAsked(proxy) }
+            #endif
         }
-        .scrollDismissesKeyboard(.interactively)
     }
+
+    private static let stepContentID = "booking-step-content"
+
+    #if DEBUG
+    /// Screenshot runs can't scroll: `-HAYAME_BOOKING_SCROLL_END_AFTER <seconds>` scrolls the
+    /// open booking step to its end, to capture what sits below the fold (the trip area).
+    private static func debugScrollToEndIfAsked(_ proxy: ScrollViewProxy) {
+        let args = ProcessInfo.processInfo.arguments
+        guard let index = args.firstIndex(of: "-HAYAME_BOOKING_SCROLL_END_AFTER"), args.indices.contains(index + 1),
+              let seconds = Double(args[index + 1]) else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) {
+            withAnimation(.easeInOut(duration: 0.5)) { proxy.scrollTo(stepContentID, anchor: .bottom) }
+        }
+    }
+    #endif
 
     private func stepHeading(_ title: String, _ subtitle: String) -> some View {
         VStack(alignment: .leading, spacing: 5) {
@@ -856,6 +878,9 @@ struct BookingSheet: View {
                         .foregroundStyle(HayameTheme.mutedText)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .coachMark("booking.area")
+                .coachTour(.bookingArea)
 
                 VStack(spacing: 14) {
                     BookingSelectionField(

@@ -9,13 +9,16 @@ import { carFormSchema } from "@/lib/validators";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Select } from "@/components/ui/select";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Button } from "@/components/ui/button";
 import {
   MIN_TRIP_DAY_OPTIONS,
+  MIN_TRIP_DAY_PRESETS,
   carTypes,
   featureOptions,
   fuelTypes,
+  maxSeatsForCarType,
   minimumTripNights,
   tripDaysLabel,
 } from "@/lib/utils";
@@ -102,7 +105,8 @@ export function CarForm({
     defaultValues: {
       title: "",
       description: "",
-      daily_price: 300,
+      // No starting price: a pre-filled 300 was easy to publish by mistake.
+      daily_price: undefined as unknown as number,
       city: "",
       region: "",
       car_type: "",
@@ -138,6 +142,12 @@ export function CarForm({
     min_trip_days: watch("min_trip_days"),
     allow_one_day_booking: watch("allow_one_day_booking"),
   });
+
+  const minTripIsPreset = MIN_TRIP_DAY_PRESETS.includes(minTripDays as never);
+  const setMinTripDays = (days: number) => {
+    setValue("min_trip_days", days, { shouldDirty: true });
+    setValue("allow_one_day_booking", days === 1, { shouldDirty: true });
+  };
 
   // Custom-controlled fields still need registration so validation/submission is consistent.
   useEffect(() => {
@@ -249,6 +259,7 @@ export function CarForm({
   const modelValue = watch("model");
   const yearValue = watch("car_year");
   const deliveryAvailable = watch("delivery_available") ?? false;
+  const maxSeats = maxSeatsForCarType(watch("car_type"));
   const totalPhotos = existingPhotosState.length + files.length;
   const remainingSlots = Math.max(
     MAX_PHOTOS - existingPhotosState.length - files.length,
@@ -491,6 +502,9 @@ export function CarForm({
           <Input
             type="number"
             min={50}
+            max={10000}
+            placeholder="0"
+            inputMode="numeric"
             {...register("daily_price", { valueAsNumber: true })}
           />
           {errors.daily_price?.message ? (
@@ -506,7 +520,7 @@ export function CarForm({
               Shown on the listing so guests know before they book.
             </p>
           </div>
-          <div className="flex flex-col gap-3 rounded-lg border border-border bg-white p-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-col gap-3 rounded-lg border border-border bg-white p-3">
             <span>
               <label
                 htmlFor="min_trip_days"
@@ -519,24 +533,49 @@ export function CarForm({
                 the 10:00 hand-off and return the next morning.
               </span>
             </span>
-            <Select
-              id="min_trip_days"
-              className="sm:w-40"
-              value={String(minTripDays)}
-              onChange={(e) => {
-                const days = Number(e.target.value);
-                setValue("min_trip_days", days, { shouldDirty: true });
-                setValue("allow_one_day_booking", days === 1, {
-                  shouldDirty: true,
-                });
-              }}
+            <div
+              className="flex flex-wrap items-center gap-2"
+              role="group"
+              aria-label="Shortest trip you accept"
             >
-              {MIN_TRIP_DAY_OPTIONS.map((days) => (
-                <option key={days} value={days}>
+              {MIN_TRIP_DAY_PRESETS.map((days) => (
+                <button
+                  key={days}
+                  type="button"
+                  aria-pressed={minTripDays === days}
+                  onClick={() => setMinTripDays(days)}
+                  className={
+                    minTripDays === days
+                      ? "h-9 rounded-full bg-brand px-4 text-sm font-semibold text-white"
+                      : "h-9 rounded-full border border-border bg-white px-4 text-sm font-semibold text-foreground hover:border-brand"
+                  }
+                >
                   {tripDaysLabel(days)}
-                </option>
+                </button>
               ))}
-            </Select>
+              <Select
+                id="min_trip_days"
+                aria-label="More trip lengths"
+                className={
+                  minTripIsPreset
+                    ? "h-9 w-auto rounded-full font-semibold"
+                    : "h-9 w-auto rounded-full border-brand bg-brand font-semibold text-white"
+                }
+                value={minTripIsPreset ? "" : String(minTripDays)}
+                onChange={(e) => {
+                  if (e.target.value) setMinTripDays(Number(e.target.value));
+                }}
+              >
+                <option value="">More</option>
+                {MIN_TRIP_DAY_OPTIONS.filter(
+                  (days) => !MIN_TRIP_DAY_PRESETS.includes(days as never),
+                ).map((days) => (
+                  <option key={days} value={days}>
+                    {tripDaysLabel(days)}
+                  </option>
+                ))}
+              </Select>
+            </div>
           </div>
           <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-border bg-white p-3">
             <input
@@ -554,6 +593,29 @@ export function CarForm({
               </span>
             </span>
           </label>
+          {watch("allow_outside_accra") === false ? null : (
+            <div className="space-y-2 rounded-lg border border-border bg-white p-3">
+              <label
+                htmlFor="outside_accra_fee"
+                className="block text-sm font-semibold text-foreground"
+              >
+                Extra charge for trips outside Greater Accra (GHS)
+              </label>
+              <Input
+                id="outside_accra_fee"
+                type="number"
+                min={0}
+                max={20000}
+                placeholder="0"
+                className="sm:w-40"
+                {...register("outside_accra_fee", optionalNumberField)}
+              />
+              <p className="text-xs text-gray-600">
+                One-time per trip, added when the renter drives outside Greater
+                Accra. Leave empty for no charge.
+              </p>
+            </div>
+          )}
           <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-border bg-white p-3">
             <input
               type="checkbox"
@@ -632,10 +694,14 @@ export function CarForm({
         </div>
         <div className="space-y-2">
           <label className="text-sm font-semibold text-gray-700">Brand *</label>
-          <Select
+          <SearchableSelect
             value={watch("brand") ?? ""}
-            onChange={(e) => {
-              setValue("brand", e.target.value, {
+            options={makes.map((make) => make.name)}
+            placeholder="Select brand"
+            searchPlaceholder="Search brands"
+            onChange={(brand) => {
+              if (brand === watch("brand")) return;
+              setValue("brand", brand, {
                 shouldDirty: true,
                 shouldValidate: true,
               });
@@ -644,14 +710,7 @@ export function CarForm({
                 shouldValidate: true,
               });
             }}
-          >
-            <option value="">Select brand</option>
-            {makes.map((make) => (
-              <option key={make.id} value={make.name}>
-                {make.name}
-              </option>
-            ))}
-          </Select>
+          />
           {errors.brand?.message ? (
             <p className="text-xs text-red-600">{errors.brand.message}</p>
           ) : null}
@@ -663,25 +722,21 @@ export function CarForm({
         </div>
         <div className="space-y-2">
           <label className="text-sm font-semibold text-gray-700">Model *</label>
-          <Select
+          <SearchableSelect
             value={watch("model") ?? ""}
-            onChange={(e) =>
-              setValue("model", e.target.value, {
+            options={(
+              makes.find((make) => make.name === watch("brand"))?.models ?? []
+            ).map((model) => model.name)}
+            placeholder="Select model"
+            searchPlaceholder="Search models"
+            disabled={!watch("brand")}
+            onChange={(model) =>
+              setValue("model", model, {
                 shouldDirty: true,
                 shouldValidate: true,
               })
             }
-            disabled={!watch("brand")}
-          >
-            <option value="">Select model</option>
-            {(
-              makes.find((make) => make.name === watch("brand"))?.models ?? []
-            ).map((model) => (
-              <option key={model.id} value={model.name}>
-                {model.name}
-              </option>
-            ))}
-          </Select>
+          />
           {errors.model?.message ? (
             <p className="text-xs text-red-600">{errors.model.message}</p>
           ) : null}
@@ -691,9 +746,14 @@ export function CarForm({
           <Input
             type="number"
             min={2}
-            max={8}
+            max={maxSeats}
             {...register("seats", { valueAsNumber: true })}
           />
+          {errors.seats?.message ? (
+            <p className="text-xs text-red-600">{errors.seats.message}</p>
+          ) : (
+            <p className="text-xs text-gray-500">Up to {maxSeats} for this car type.</p>
+          )}
         </div>
         <div className="space-y-2">
           <label className="text-sm font-semibold text-gray-700">
@@ -798,23 +858,6 @@ export function CarForm({
           />
           <p className="text-xs text-gray-500">
             Charged once per booking, not per day, and returned to the renter after the trip.
-          </p>
-        </div>
-        <div className="space-y-2">
-          <label className="text-sm font-semibold text-gray-700">
-            Outside listing region surcharge (GHS)
-          </label>
-          <Input
-            type="number"
-            min={0}
-            placeholder="0"
-            disabled={watch("allow_outside_accra") === false}
-            {...register("outside_accra_fee", optionalNumberField)}
-          />
-          <p className="text-xs text-gray-500">
-            {watch("allow_outside_accra") === false
-              ? "Not used: this car stays within Greater Accra."
-              : "Added automatically when the renter selects a trip use location outside your listing region."}
           </p>
         </div>
       </div>

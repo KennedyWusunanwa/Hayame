@@ -44,6 +44,8 @@
 		A1C0C0DE000000000000001B /* MessagingScreens.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C0C0DE000000000000001A /* MessagingScreens.swift */; };
 		A1C0C0DE000000000000001D /* BookingFlowScreens.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C0C0DE000000000000001C /* BookingFlowScreens.swift */; };
 		A1C0C0DE000000000000001F /* CoachMarks.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C0C0DE000000000000001E /* CoachMarks.swift */; };
+		A1C0C0DE0000000000000031 /* SeasonalDecor.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C0C0DE0000000000000030 /* SeasonalDecor.swift */; };
+		A1C0C0DE0000000000000033 /* SeasonalTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C0C0DE0000000000000032 /* SeasonalTheme.swift */; };
 		A1C4E7B209D3F5188E2A6014 /* AnalyticsService.swift in Sources */ = {isa = PBXBuildFile; fileRef = C82D1F6A47B0E93518D7A226 /* AnalyticsService.swift */; };
 		A91D257DEB78EA4977168D2C /* SplashScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF07E8B98C809F2333ACF8E0 /* SplashScreen.swift */; };
 		AACF7916269FF138234FE1DE /* HostScreens.swift in Sources */ = {isa = PBXBuildFile; fileRef = C43DD509D97C8BC09DFDAEEC /* HostScreens.swift */; };
@@ -97,6 +99,8 @@
 		A1C0C0DE000000000000001A /* MessagingScreens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessagingScreens.swift; sourceTree = "<group>"; };
 		A1C0C0DE000000000000001C /* BookingFlowScreens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookingFlowScreens.swift; sourceTree = "<group>"; };
 		A1C0C0DE000000000000001E /* CoachMarks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoachMarks.swift; sourceTree = "<group>"; };
+		A1C0C0DE0000000000000030 /* SeasonalDecor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SeasonalDecor.swift; sourceTree = "<group>"; };
+		A1C0C0DE0000000000000032 /* SeasonalTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SeasonalTheme.swift; sourceTree = "<group>"; };
 		A74C04F09A7EB5CEF79E3165 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
 		C33845704864DBB28CA7565E /* Hayame.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Hayame.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		C35FF516F27CD52298E15051 /* AppState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppState.swift; sourceTree = "<group>"; };
@@ -128,6 +132,7 @@
 			children = (
 				70C63679032CDE6B1C16B367 /* Components.swift */,
 				A1C0C0DE000000000000001E /* CoachMarks.swift */,
+				A1C0C0DE0000000000000030 /* SeasonalDecor.swift */,
 			);
 			path = Components;
 			sourceTree = "<group>";
@@ -174,6 +179,7 @@
 				0A7DE7E9F8B1C1F99E6B4BAE /* DesignSystem.swift */,
 				A1C0C0DE0000000000000013 /* HayameFont.swift */,
 				7A1E4C2B9D3F4E5A8B6C1D0F /* HayameMotion.swift */,
+				A1C0C0DE0000000000000032 /* SeasonalTheme.swift */,
 			);
 			path = Theme;
 			sourceTree = "<group>";
@@ -374,6 +380,8 @@
 				87DCF289372A6C6F4AEA75BB /* AuthScreens.swift in Sources */,
 				4EA8F953F7D42F5C7920714E /* Components.swift in Sources */,
 				A1C0C0DE000000000000001F /* CoachMarks.swift in Sources */,
+				A1C0C0DE0000000000000031 /* SeasonalDecor.swift in Sources */,
+				A1C0C0DE0000000000000033 /* SeasonalTheme.swift in Sources */,
 				662EEF16760A82C361576D99 /* DatabaseReferenceData.swift in Sources */,
 				09E5D900D752DA4D484ACA55 /* DesignSystem.swift in Sources */,
 				7A1E4C2B9D3F4E5A8B6C1D0E /* HayameMotion.swift in Sources */,

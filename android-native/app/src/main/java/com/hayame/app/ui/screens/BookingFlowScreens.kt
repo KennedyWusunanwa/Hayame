@@ -1002,7 +1002,7 @@ fun BookingScreen(
                                         )
                                     }
 
-                                    StaggeredAppear(index = 2) {
+                                    StaggeredAppear(index = 2, modifier = Modifier.coachTarget("booking.area")) {
                                         BookingSectionCard(title = "Where will you drive?", icon = Icons.Outlined.Explore) {
                                             SelectionField(
                                                 selected = region,
@@ -1235,13 +1235,24 @@ fun BookingScreen(
                         }
                     }
 
+                    // A new id (it was "booking") so renters who saw the old tour also learn the trip rules.
                     if (currentStep == CheckoutStep.TRIP_DETAILS) {
                         CoachTour(
-                            id = "booking",
+                            id = "bookingRules",
                             steps = listOf(
                                 CoachStep("booking.progress", "Four quick steps", "Go back anytime. Nothing is charged until the last step."),
-                                CoachStep("booking.dates", "Tap a date to change it", "Days that are already booked are blocked."),
+                                CoachStep("booking.dates", "Pick your dates", "Trips start tomorrow at the earliest. Booked days are blocked, and the car's minimum trip applies."),
                                 CoachStep("booking.total", "Always see the cost", "This updates as you choose. Fees and the deposit show before you pay."),
+                            ),
+                        )
+                    }
+                    // The trip area is on the next step, so its tip is shown there, once.
+                    if (currentStep == CheckoutStep.LOCATION) {
+                        CoachTour(
+                            id = "bookingRulesArea",
+                            bringIntoView = true,
+                            steps = listOf(
+                                CoachStep("booking.area", "Where you'll drive", "Tell the host where the car is going. Some cars stay within Greater Accra; others add a charge for other regions."),
                             ),
                         )
                     }

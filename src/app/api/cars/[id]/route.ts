@@ -7,7 +7,7 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { getRequestUser } from "@/lib/supabase/request-auth";
 import { carFormSchema } from "@/lib/validators";
-import { getHostStatus } from "@/lib/host-status";
+import { checkHostAccess } from "@/lib/host-status";
 import { buildListingTitle } from "@/lib/listing-title";
 import {
   buildAdminListingEditedEmail,
@@ -133,11 +133,11 @@ export async function PUT(req: Request, context: Params) {
     if (!user)
       return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
 
-    const { isHost } = await getHostStatus(supa, user.id);
-    if (!isHost) {
+    const hostAccess = await checkHostAccess(supa, user.id);
+    if (!hostAccess.ok) {
       return NextResponse.json(
-        { message: "Host approval required" },
-        { status: 403 },
+        { message: hostAccess.message },
+        { status: hostAccess.status },
       );
     }
 
@@ -306,11 +306,11 @@ export async function DELETE(req: Request, context: Params) {
     const user = await getRequestUser(supabase as any, req);
     if (!user)
       return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
-    const { isHost } = await getHostStatus(supa, user.id);
-    if (!isHost) {
+    const hostAccess = await checkHostAccess(supa, user.id);
+    if (!hostAccess.ok) {
       return NextResponse.json(
-        { message: "Host approval required" },
-        { status: 403 },
+        { message: hostAccess.message },
+        { status: hostAccess.status },
       );
     }
     const { data: carData } = await supa

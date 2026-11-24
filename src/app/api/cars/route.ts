@@ -6,7 +6,7 @@ import { createSupabasePublicClient } from "@/lib/supabase/public";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { getRequestUser } from "@/lib/supabase/request-auth";
 import { carFormSchema } from "@/lib/validators";
-import { getHostStatus } from "@/lib/host-status";
+import { checkHostAccess } from "@/lib/host-status";
 import { buildListingTitle } from "@/lib/listing-title";
 import {
   buildAdminListingSubmittedEmail,
@@ -405,11 +405,11 @@ export async function POST(req: Request) {
       return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
     }
 
-    const { isHost } = await getHostStatus(supa, user.id);
-    if (!isHost) {
+    const hostAccess = await checkHostAccess(supa, user.id);
+    if (!hostAccess.ok) {
       return NextResponse.json(
-        { message: "Host approval required" },
-        { status: 403 },
+        { message: hostAccess.message },
+        { status: hostAccess.status },
       );
     }
 

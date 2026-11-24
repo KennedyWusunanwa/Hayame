@@ -265,6 +265,10 @@ interface HayameApi {
         @Header("Authorization") auth: String? = null,
     ): AppAnnouncementsEnvelope
 
+    /** Seasonal themes that are on now or scheduled. Public; no sign-in needed. */
+    @GET("api/mobile/theme")
+    suspend fun seasonalThemes(): SeasonalThemesEnvelope
+
     @POST("api/mobile/announcements/{announcementId}/seen")
     suspend fun markAnnouncementSeen(
         @Header("Authorization") auth: String,

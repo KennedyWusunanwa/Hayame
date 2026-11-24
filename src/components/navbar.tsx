@@ -17,6 +17,7 @@ import {
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { siteFlags } from "@/lib/site-flags";
 import { useMessaging } from "@/components/messages/messaging-provider";
+import { SeasonalGarland } from "@/components/seasonal/seasonal-decor";
 
 const navLinks = [
   { href: "/", label: "Home" },
@@ -451,6 +452,7 @@ export function Navbar() {
           </Sheet>
         </div>
       </div>
+      <SeasonalGarland />
     </header>
   );
 }

@@ -589,6 +589,7 @@ struct SettingsScreen: View {
     @State private var glowAppearance = false
     @State private var showEditProfile = false
     @ObservedObject private var coachMarks = CoachMarkCenter.shared
+    @ObservedObject private var seasonalThemes = SeasonalThemeStore.shared
     @State private var tipsReplayed = false
     /// Short confirmation after "Replay all tips", so the tap visibly did something.
     @State private var showTipsReplayedToast = false
@@ -617,6 +618,17 @@ struct SettingsScreen: View {
 
                     HayameGroupCard(title: "Appearance") {
                         HayameAppearanceRow()
+                        HayameRowDivider()
+                        HayameToggleRow(
+                            icon: "snowflake",
+                            tint: HayameTheme.brandBlue,
+                            title: "Seasonal decorations",
+                            subtitle: "Festive touches at special times of year, like Christmas",
+                            isOn: Binding(
+                                get: { seasonalThemes.decorationsEnabled },
+                                set: { seasonalThemes.setDecorationsEnabled($0) }
+                            )
+                        )
                         HayameRowDivider()
                         AppIconPickerSection()
                             .padding(16)

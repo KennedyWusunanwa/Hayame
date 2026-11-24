@@ -53,7 +53,7 @@ export const PERMISSION_LABELS: Record<Permission, string> = {
   "analytics.view": "See analytics",
   "errors.view": "See error reports",
   "platform.fee": "Change the platform fee",
-  "maintenance.manage": "Turn maintenance mode on or off",
+  "maintenance.manage": "Turn maintenance mode and seasonal themes on or off",
   "audit.view": "Read the audit log",
   "audit.export": "Export the audit log",
   "team.manage": "Manage admin accounts and roles",
