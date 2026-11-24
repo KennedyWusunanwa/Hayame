@@ -626,7 +626,7 @@ struct RenterHomeScreen: View {
     }
 
     private var availableCategories: [String] {
-        let defaultTypes = ["SUV", "Sedan", "Electric", "Luxury", "Pickup", "Van", "Compact", "Convertible", "Minivan", "Crossover"]
+        let defaultTypes = ["SUV", "Sedan", "Electric", "Luxury", "Pickup", "Van", "Bus", "Compact", "Convertible", "Minivan", "Crossover"]
         let types = appState.cars
             .map { $0.type.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }

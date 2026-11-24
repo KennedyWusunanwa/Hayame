@@ -1253,6 +1253,7 @@ object AndroidReferenceData {
             "Avalon",
             "C-HR",
             "Camry",
+            "Coaster",
             "Corolla",
             "Crown",
             "Fortuner",
@@ -1315,7 +1316,7 @@ object AndroidReferenceData {
         ),
     )
 
-    val carTypes: List<String> = listOf("SUV", "Sedan", "Hatchback", "Pickup", "Luxury", "Van")
+    val carTypes: List<String> = listOf("SUV", "Sedan", "Hatchback", "Pickup", "Luxury", "Van", "Bus")
     val transmissions: List<String> = listOf("Automatic", "Manual")
     val fuels: List<String> = listOf("Petrol", "Diesel", "Hybrid", "Electric")
 

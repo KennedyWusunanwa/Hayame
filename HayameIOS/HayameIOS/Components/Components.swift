@@ -1043,7 +1043,8 @@ enum CarTypeIconCatalog {
         case "coupe", "coupé", "sports", "sport", "sports car": return "cartype-coupe"
         case "pickup", "pick-up", "pick up", "bakkie": return "cartype-pickup"
         case "truck", "lorry": return "cartype-truck"
-        case "van", "bus", "cargo van": return "cartype-van"
+        case "van", "cargo van": return "cartype-van"
+        case "bus", "coach", "minibus", "mini bus", "coaster": return "cartype-bus"
         case "minivan", "mpv", "people carrier", "mini van": return "cartype-minivan"
         case "electric", "ev", "hybrid", "plug-in": return "cartype-electric"
         case "luxury", "executive", "limousine", "limo", "premium": return "cartype-luxury"
@@ -1072,7 +1073,8 @@ enum HomeCategoryFilter {
         ["electric", "ev"],
         ["coupe", "coupé", "sports", "sport", "sports car"],
         ["luxury", "executive", "limousine", "limo", "premium"],
-        ["van", "cargo van", "bus"],
+        ["van", "cargo van"],
+        ["bus", "coach", "minibus", "mini bus", "coaster"],
         ["minivan", "mpv", "mini van", "people carrier"],
         ["convertible", "cabriolet", "roadster"],
         ["suv", "4x4", "jeep", "4wd"],

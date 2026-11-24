@@ -1253,6 +1253,7 @@ enum DatabaseReferenceData {
             "Avalon",
             "C-HR",
             "Camry",
+            "Coaster",
             "Corolla",
             "Crown",
             "Fortuner",

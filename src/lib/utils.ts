@@ -135,6 +135,7 @@ export const carTypes = [
   "Pickup",
   "Luxury",
   "Van",
+  "Bus",
   "Coupe",
 ];
 
