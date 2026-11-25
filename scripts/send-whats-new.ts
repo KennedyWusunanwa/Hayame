@@ -16,7 +16,7 @@
  * every email carries an idempotency key, and the notice is published once.
  */
 import { writeFileSync } from "node:fs";
-import { buildAdminBroadcastEmail, sendEmailSafe } from "@/lib/email";
+import { buildAdminBroadcastEmail, ctaButton, sendEmailSafe } from "@/lib/email";
 import { sendBroadcastPushNotifications } from "@/lib/push";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 
@@ -25,8 +25,14 @@ const SUBJECT = "What's new on Hayame";
 const args = process.argv.slice(2);
 const flag = (name: string) => args.includes(name);
 
+const SITE = (process.env.EMAIL_BASE_URL ?? "https://www.hayamegh.com").replace(/\/$/, "");
+const IOS_URL = "https://apps.apple.com/gh/app/hayame/id6760410961";
+const APK_URL = `${SITE}/downloads/hayame-android.apk`;
+/** Opens the App Store on an iPhone and downloads the APK on Android. */
+const GET_APP_URL = `${SITE}/get-app`;
+
 const UPDATE_LINE =
-  "To get all of this, update the Hayame app: on iPhone from the App Store, on Android from hayamegh.com/download. Then open Settings in the app and tap Replay all tips for a short tour of what is new.";
+  "To get all of this, update the Hayame app with the button for your phone below. Then open Settings in the app and tap Replay all tips for a short tour of what is new.";
 
 const RENTER_BODY = [
   "We have made booking a car on Hayame clearer. Here is what has changed:",
@@ -59,16 +65,29 @@ const HOST_BODY = [
 const NOTICE = {
   title: SUBJECT,
   body: "Minimum trips, trips from tomorrow, cars that stay in Greater Accra, and buses. Update the app, then tap Settings > Replay all tips for a short tour.",
+  cta_label: "Update now",
+  cta_url: GET_APP_URL,
 };
 
 function buildEmail(audience: "renter" | "host", fullName?: string | null) {
-  return buildAdminBroadcastEmail({
+  const email = buildAdminBroadcastEmail({
     subject: SUBJECT,
     body: audience === "host" ? HOST_BODY : RENTER_BODY,
     fullName,
-    ctaUrl: `${(process.env.EMAIL_BASE_URL ?? "https://www.hayamegh.com").replace(/\/$/, "")}/download`,
-    ctaLabel: "Update the app",
+    ctaUrl: IOS_URL,
+    ctaLabel: "Update on iPhone",
   });
+  // Two buttons: the App Store for iPhone, the APK itself for Android.
+  const iosButton = ctaButton(IOS_URL, "Update on iPhone");
+  if (!email.html.includes(iosButton)) throw new Error("email layout changed: button not found");
+  return {
+    ...email,
+    html: email.html.replace(iosButton, iosButton + ctaButton(APK_URL, "Download for Android")),
+    text: email.text.replace(
+      `Update on iPhone: ${IOS_URL}`,
+      `Update on iPhone: ${IOS_URL}\nDownload for Android: ${APK_URL}`,
+    ),
+  };
 }
 
 async function main() {
@@ -102,6 +121,7 @@ async function main() {
   const sample = buildEmail("renter").html;
   const strayLinks = Array.from(sample.matchAll(/(?:href|src)="([^"]+)"/g)).map((match) => match[1])
     .filter((url) => !/^https:\/\/(www\.)?(hayamegh\.com|youtube\.com|apps\.apple\.com)(\/|$)/.test(url) && !url.startsWith("mailto:"));
+  if (GET_APP_URL.startsWith("http://") || !/hayamegh\.com/.test(GET_APP_URL)) strayLinks.push(GET_APP_URL);
 
   const previewIndex = args.indexOf("--write-previews");
   if (previewIndex >= 0) {
@@ -154,12 +174,13 @@ async function main() {
       if (error) throw error;
       const push = await sendBroadcastPushNotifications({
         adminClient: admin,
-        ...NOTICE,
+        title: NOTICE.title,
+        body: NOTICE.body,
         collapseId: `announcement:${announcement.id}`,
         // A "system" notice: the same preference the admin page uses for them.
         preferenceKey: "account_security",
         notificationCategory: "account_security",
-        data: { type: "announcement", announcementId: announcement.id, category: "system", ctaUrl: "" },
+        data: { type: "announcement", announcementId: announcement.id, category: "system", ctaUrl: GET_APP_URL },
       });
       console.log(`In-app notice published (${announcement.id}); push delivered to ${push.delivered} of ${push.attempted} devices.`);
     }
