@@ -106,7 +106,7 @@ const BORDER = "#e6e9ef";
 const FONT_STACK =
   "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
 
-function ctaButton(href: string, label: string) {
+export function ctaButton(href: string, label: string) {
   return `
     <table role="presentation" cellpadding="0" cellspacing="0" style="margin: 28px 0 4px;">
       <tr>
