@@ -1,4 +1,7 @@
-import { effectiveFeePercentForOlderApps, paymentFeePercent } from "@/lib/bookings/service-fee";
+import {
+  effectiveFeePercentForOlderApps,
+  paymentFeePercent,
+} from "@/lib/bookings/service-fee";
 import { NextResponse } from "next/server";
 import { failJson } from "@/lib/api-errors";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -283,6 +286,32 @@ export async function GET(req: Request) {
         image_url: row?.image_url ?? row?.car_photos?.[0]?.url ?? null,
       }));
       error = null;
+
+      // The cars table has no host or rating columns, so the apps' list came
+      // back without them: the car page showed "Host" until it loaded the car
+      // on its own, then fell back to "Host" on the next list refresh. Take
+      // those fields from the view for the same cars.
+      const ids = (data as any[]).map((row: any) => row?.id).filter(Boolean);
+      if (ids.length > 0) {
+        const { data: extras } = await supa
+          .from("car_search_view")
+          .select(
+            "id,host_name,host_avatar,host_level,host_type,id_verified,phone_verified,email_verified,avg_rating,reviews_count",
+          )
+          .in("id", ids);
+        const byId = new Map(
+          (extras ?? []).map((row: any) => [String(row.id), row]),
+        );
+        data = (data as any[]).map((row: any) => {
+          const extra: any = byId.get(String(row?.id));
+          if (!extra) return row;
+          const filled: any = { ...row };
+          for (const [key, value] of Object.entries(extra)) {
+            if (filled[key] == null && value != null) filled[key] = value;
+          }
+          return filled;
+        });
+      }
     }
 
     const rows = (Array.isArray(data) ? data : []).filter((row: any) =>
