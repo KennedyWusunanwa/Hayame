@@ -6,14 +6,18 @@ export const dynamic = "force-dynamic";
 
 /**
  * The seasonal themes that are on now or scheduled, for the website and both
- * apps. Public and safe to cache for a minute; never fails (an error reads as
- * "no theme"), because decorations must not break anything.
+ * apps. Public and never cached, so an admin's switch shows on the next page
+ * load. Never fails (an error reads as "no theme"), because decorations must
+ * not break anything.
  */
 export async function GET() {
   const now = new Date();
   let themes: ReturnType<typeof publicSeasonalThemes> = [];
   try {
-    themes = publicSeasonalThemes(await getSeasonalThemeSettings(), now);
+    themes = publicSeasonalThemes(
+      await getSeasonalThemeSettings({ fresh: true }),
+      now,
+    );
   } catch {
     themes = [];
   }
@@ -21,7 +25,7 @@ export async function GET() {
     { data: { server_time: now.toISOString(), themes } },
     {
       headers: {
-        "Cache-Control": "public, s-maxage=60, stale-while-revalidate=300",
+        "Cache-Control": "no-store",
       },
     },
   );

@@ -11,7 +11,7 @@ const PREVIEW_KEY = "hayame.season.preview";
 let pending: Promise<PublicSeasonalTheme[]> | null = null;
 
 function loadThemes() {
-  pending ??= fetch("/api/mobile/theme")
+  pending ??= fetch("/api/mobile/theme", { cache: "no-store" })
     .then((res) => (res.ok ? res.json() : null))
     .then((json) => (Array.isArray(json?.data?.themes) ? json.data.themes : []))
     .catch(() => []);

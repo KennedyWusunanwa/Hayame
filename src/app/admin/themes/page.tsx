@@ -273,7 +273,9 @@ export default async function AdminThemesPage({
               <div className="grid gap-4 sm:grid-cols-2">
                 <label className="block space-y-1.5">
                   <span className="text-sm font-semibold text-gray-700">
-                    Greeting
+                    {definition.specialDay
+                      ? "Greeting for the season"
+                      : "Greeting"}
                   </span>
                   <input
                     name="greeting"
@@ -282,7 +284,8 @@ export default async function AdminThemesPage({
                     className={inputClass}
                   />
                   <span className="block text-xs text-gray-500">
-                    Shown on the app splash screen and the greeting card.
+                    On the app splash screen, the greeting card and the website
+                    strip.
                   </span>
                 </label>
                 <label className="block space-y-1.5">
@@ -300,6 +303,36 @@ export default async function AdminThemesPage({
                   </span>
                 </label>
               </div>
+
+              {definition.specialDay ? (
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <label className="block space-y-1.5">
+                    <span className="text-sm font-semibold text-gray-700">
+                      Greeting on {definition.specialDay.label}
+                    </span>
+                    <input
+                      name="day_greeting"
+                      defaultValue={setting.dayGreeting}
+                      maxLength={GREETING_MAX}
+                      className={inputClass}
+                    />
+                    <span className="block text-xs text-gray-500">
+                      Replaces the greeting above on that day only, Ghana time.
+                    </span>
+                  </label>
+                  <label className="block space-y-1.5">
+                    <span className="text-sm font-semibold text-gray-700">
+                      Message on {definition.specialDay.label}
+                    </span>
+                    <input
+                      name="day_message"
+                      defaultValue={setting.dayMessage}
+                      maxLength={MESSAGE_MAX}
+                      className={inputClass}
+                    />
+                  </label>
+                </div>
+              ) : null}
 
               <div className="flex flex-wrap items-center gap-2">
                 <PendingSubmitButton
