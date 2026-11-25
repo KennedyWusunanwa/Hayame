@@ -1,0 +1,20 @@
+Hayame 2.3: What's New (paste into App Store Connect > What's New in This Version)
+
+Booking
+- Minimum trip: each car shows the shortest trip its host accepts, before you pick your dates.
+- Trips start from tomorrow, so every car is ready when you arrive.
+- Some cars stay within Greater Accra. Cars that can travel may add a one-time charge for other regions, shown before you pay.
+- Buses are here. Choose Bus on Home or in search when you need more seats.
+
+Hosting
+- Find your brand, model and city by typing a few letters.
+- Your daily price is no longer filled in for you.
+- Set your minimum trip with one tap: 2, 3, 4 or 5 days, or more.
+- Keep your car in Greater Accra, or add a charge for trips to other regions, right under your price.
+- Fix anything from the Review page in one tap and come straight back.
+- Buses can list up to 60 seats and vans up to 15.
+
+Also
+- New tips show you around these changes. Replay them anytime in Settings.
+- Seasonal decorations for the holidays. You can switch them off in Settings.
+- Fixes and speed improvements.
