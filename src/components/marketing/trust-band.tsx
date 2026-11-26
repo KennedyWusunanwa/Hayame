@@ -42,7 +42,7 @@ export function TrustBand() {
       </div>
       <div aria-hidden="true" className="road-marks -z-10 text-white/[0.04]" />
 
-      <Reveal className="mx-auto grid max-w-6xl gap-12 px-6 py-16 sm:py-20 lg:grid-cols-[0.9fr_1.1fr] lg:gap-20 lg:py-24">
+      <Reveal className="mx-auto grid max-w-6xl gap-12 px-6 pb-12 pt-16 sm:pb-14 sm:pt-20 lg:grid-cols-[0.9fr_1.1fr] lg:gap-20 lg:pb-16 lg:pt-24">
         <div>
           <h2 className="display text-[clamp(2.25rem,5.2vw,3.5rem)] text-white">
             <span className="block">Verified on</span>
@@ -59,7 +59,6 @@ export function TrustBand() {
             How protection works
             <ArrowRight className="h-4 w-4" aria-hidden="true" />
           </Link>
-          <SecurityChecks />
         </div>
 
         <ul className="divide-y divide-white/15 border-y border-white/15">
@@ -74,6 +73,9 @@ export function TrustBand() {
             </li>
           ))}
         </ul>
+      </Reveal>
+      <Reveal>
+        <SecurityChecks />
       </Reveal>
     </section>
   );

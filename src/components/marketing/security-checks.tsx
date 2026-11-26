@@ -1,80 +1,54 @@
-import { ShieldCheck } from "lucide-react";
+import Link from "next/link";
+import { ArrowRight } from "lucide-react";
+import { TrustLogo } from "@/components/marketing/trust-logo";
+import { SECURITY_CHECKS, STANDARDS } from "@/lib/security-checks";
 
-const HOST = "www.hayamegh.com";
-const SCORIFYA_BADGE = `https://www.scorifya.com/badge/${HOST}.svg`;
-const SCORIFYA_REPORT = `https://www.scorifya.com/scan/${HOST}`;
-const TRUSTEDSITE_CERTIFICATE = "https://www.trustedsite.com/verify?host=hayamegh.com";
-/** Below this the badge would argue against us, so it is not shown. */
-const MIN_SCORE_TO_SHOW = 85;
-
-type Badge = { score: number; label: string; dataUri: string };
+const label = "text-[13px] font-semibold uppercase tracking-[0.14em] text-white/70";
 
 /**
- * Scorifya's live score badge for the site, fetched on the server about once
- * an hour. It is served from our own page as an image (no request from the
- * visitor's browser to Scorifya) and only when the score is good.
+ * The wall along the foot of the navy trust band: the logos of the companies
+ * that have checked the site from outside, in one white ink, and the
+ * standards the platforms under Hayame are audited against. What each one
+ * means is on /security.
  */
-async function loadScorifyaBadge(): Promise<Badge | null> {
-  try {
-    const response = await fetch(SCORIFYA_BADGE, { next: { revalidate: 3600 } });
-    if (!response.ok) return null;
-    const svg = await response.text();
-    if (!svg.includes("<svg") || svg.length > 20000) return null;
-    const label = svg.match(/aria-label="([^"]+)"/)?.[1] ?? "";
-    const score = Number(label.match(/score (\d{1,3}) out of 100/)?.[1]);
-    if (!Number.isFinite(score) || score < MIN_SCORE_TO_SHOW) return null;
-    return {
-      score,
-      label,
-      dataUri: `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`,
-    };
-  } catch {
-    return null;
-  }
-}
-
-/** Independent checks of the site, shown on the navy trust band. */
-export async function SecurityChecks() {
-  const scorifya = await loadScorifyaBadge();
-
+export function SecurityChecks() {
   return (
-    <div className="mt-9 border-t border-white/15 pt-6">
-      <p className="text-[13px] font-semibold uppercase tracking-[0.14em] text-white/70">
-        Independently checked
-      </p>
-      <ul className="mt-3 flex flex-wrap items-center gap-x-6 gap-y-3">
-        <li>
-          <a
-            href={TRUSTEDSITE_CERTIFICATE}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-2 text-[15px] font-semibold !text-white underline decoration-white/40 underline-offset-4 hover:decoration-white"
-          >
-            <ShieldCheck className="h-4 w-4 text-white/80" aria-hidden="true" />
-            TrustedSite Certified Secure
-            <span className="sr-only"> (opens the certificate in a new tab)</span>
-          </a>
-        </li>
-        {scorifya ? (
-          <li>
-            <a
-              href={SCORIFYA_REPORT}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
-            >
-              {/* A fetched SVG shown as an image: nothing inside it can run. */}
-              <img
-                src={scorifya.dataUri}
-                alt={`${scorifya.label} (opens the report in a new tab)`}
-                width={200}
-                height={40}
-                className="h-10 w-[200px]"
-              />
-            </a>
-          </li>
-        ) : null}
-      </ul>
+    <div className="mx-auto max-w-6xl px-6 pb-16 sm:pb-20 lg:pb-24">
+      <div className="space-y-10 border-white/15 lg:border-t lg:pt-9">
+        <div>
+          <p className={label}>Independently checked</p>
+          <ul className="mt-6 flex flex-wrap items-center gap-x-10 gap-y-7 text-white/85 lg:justify-between">
+            {SECURITY_CHECKS.map((check) => (
+              <li key={check.logo} className="flex">
+                <TrustLogo name={check.logo} size={32} />
+              </li>
+            ))}
+            <li className="flex">
+              <TrustLogo name="paystack" size={32} />
+            </li>
+          </ul>
+        </div>
+        <div>
+          <p className={label}>Built on platforms audited to</p>
+          <ul className="mt-5 flex flex-wrap items-baseline gap-x-10 gap-y-3 text-white/85">
+            {STANDARDS.map((standard) => (
+              <li
+                key={standard.name}
+                className="text-[1.4rem] font-black leading-none tracking-tight"
+              >
+                {standard.name}
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+      <Link
+        href="/security"
+        className="mt-9 inline-flex items-center gap-1.5 text-[15px] font-semibold !text-white underline decoration-white/40 underline-offset-4 hover:decoration-white"
+      >
+        What each one means
+        <ArrowRight className="h-4 w-4" aria-hidden="true" />
+      </Link>
     </div>
   );
 }
