@@ -2,6 +2,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { Reveal } from "@/components/ui/reveal";
+import { SecurityChecks } from "@/components/marketing/security-checks";
 
 const promises = [
   {
@@ -58,6 +59,7 @@ export function TrustBand() {
             How protection works
             <ArrowRight className="h-4 w-4" aria-hidden="true" />
           </Link>
+          <SecurityChecks />
         </div>
 
         <ul className="divide-y divide-white/15 border-y border-white/15">

@@ -21,7 +21,7 @@ const csp = [
   "frame-ancestors 'self'",
   "form-action 'self'",
   // Paystack's pay window, TrustedSite's badge.
-  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""} https://js.paystack.co https://checkout.paystack.com https://cdn.ywxi.net`,
+  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""} https://js.paystack.co https://checkout.paystack.com https://cdn.ywxi.net https://www.trustedsite.com`,
   "style-src 'self' 'unsafe-inline' https://paystack.com https://*.paystack.com https://*.paystack.co",
   // Car photos (Supabase storage), stock photos, video thumbnails, trust badges.
   "img-src 'self' data: blob: https://*.supabase.co https://images.unsplash.com https://images.pexels.com https://img.youtube.com https://i.ytimg.com https://cdn.ywxi.net https://*.trustedsite.com https://fortifynet.com https://www.scorifya.com https://*.paystack.co https://*.paystack.com",
