@@ -121,6 +121,9 @@ export default function RootLayout({
           </div>
           <ConsentBanner />
         </MessagingProvider>
+        {/* TrustedSite trust badge, on every page. Kept as the exact tag TrustedSite
+            gives so their installation check finds it in the page HTML. */}
+        <script type="text/javascript" src="https://cdn.ywxi.net/js/1.js" async />
       </body>
     </html>
   );
