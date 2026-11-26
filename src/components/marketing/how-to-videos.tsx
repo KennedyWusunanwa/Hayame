@@ -34,16 +34,17 @@ const videos = [
 export function HowToVideos() {
   return (
     <section id="how-to-videos" className="scroll-mt-24 bg-white">
-      <Reveal className="mx-auto max-w-6xl px-6 py-14">
-        <div className="text-center">
-          <h3 className="text-2xl font-semibold text-foreground">
-            See how Hayame works
-          </h3>
-          <p className="mx-auto mt-2 max-w-xl text-sm text-gray-700">
+      <Reveal className="mx-auto max-w-6xl px-6 py-16 sm:py-20 lg:py-24">
+        <div>
+          <h2 className="display text-[clamp(2.25rem,5.2vw,3.5rem)] text-[#0A2B54]">
+            <span className="block">See it in</span>
+            <span className="block text-brand">about a minute.</span>
+          </h2>
+          <p className="mt-5 max-w-sm text-base leading-relaxed text-[#0A2B54]/80">
             Two short videos: one if you need a car, one if you own one.
           </p>
         </div>
-        <div className="mt-8 grid gap-6 md:grid-cols-2">
+        <div className="mt-10 grid gap-6 md:grid-cols-2">
           {videos.map((video) => (
             <article
               key={video.id}
@@ -65,9 +66,9 @@ export function HowToVideos() {
                 <p className="text-xs font-semibold uppercase tracking-wide text-brand">
                   {video.audience} · {video.length}
                 </p>
-                <h4 className="text-lg font-semibold text-foreground">
+                <h3 className="text-lg font-semibold text-foreground">
                   {video.title}
-                </h4>
+                </h3>
                 <p className="text-sm text-gray-700">{video.description}</p>
                 <Link
                   href={video.href}

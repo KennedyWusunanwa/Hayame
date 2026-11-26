@@ -58,13 +58,11 @@ export function MobileAppPromo() {
         </Reveal>
 
         <Reveal className="lg:order-1">
-          <span className="inline-flex items-center rounded-full border border-sky-200 bg-white/80 px-3 py-1.5 text-xs font-semibold !text-brand shadow-sm shadow-sky-950/5">
-            Hayame, wherever you are
-          </span>
-          <h2 className="mt-5 max-w-xl text-3xl font-bold leading-tight tracking-tight !text-[#06223a] sm:text-4xl">
-            Take Hayame with you.
+          <h2 className="display text-[clamp(2.25rem,5.2vw,3.5rem)] text-[#0A2B54]">
+            <span className="block">Take Hayame</span>
+            <span className="block text-brand">with you.</span>
           </h2>
-          <p className="mt-4 max-w-xl text-sm leading-6 !text-slate-600 sm:text-base sm:leading-7">
+          <p className="mt-5 max-w-sm text-base leading-relaxed text-[#0A2B54]/80">
             Find nearby cars, book securely and keep every trip at your
             fingertips on iPhone or Android.
           </p>
