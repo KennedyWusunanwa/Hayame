@@ -325,11 +325,38 @@ data class BookingDto(
     val cars: BookingCarDto? = null,
     val renter: BookingRenterDto? = null,
     val role: String? = null,
+    // Pick-up confirmation ("I have the car"). Absent on older servers.
+    /** When the renter confirmed they have the car. */
+    @SerialName("car_received_at")
+    val carReceivedAt: String? = null,
+    /** Pick-up day has come and nobody has confirmed yet (renter's and host's copy). */
+    @SerialName("awaiting_car_received")
+    val awaitingCarReceived: Boolean = false,
+    /** Only on the renter's own booking, from pick-up day, until they confirm. */
+    @SerialName("can_confirm_car_received")
+    val canConfirmCarReceived: Boolean = false,
 )
 
 @Serializable
 data class BookingsEnvelope(
     val data: List<BookingDto> = emptyList(),
+)
+
+/** Answer of `POST /api/bookings/{id}/handover`: the renter confirmed they have the car. */
+@Serializable
+data class CarReceivedDto(
+    @SerialName("booking_id")
+    val bookingId: String? = null,
+    @SerialName("car_received_at")
+    val carReceivedAt: String? = null,
+    @SerialName("can_confirm_car_received")
+    val canConfirmCarReceived: Boolean = false,
+)
+
+@Serializable
+data class CarReceivedEnvelope(
+    val data: CarReceivedDto? = null,
+    val message: String? = null,
 )
 
 @Serializable

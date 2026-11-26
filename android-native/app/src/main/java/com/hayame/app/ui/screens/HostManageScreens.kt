@@ -1180,8 +1180,46 @@ private fun HostBookingRow(
         booking.rejection_reason?.trim()?.takeIf { it.isNotBlank() && displayStatus == BookingDisplayStatus.Rejected }?.let {
             Text("Reason: $it", style = MaterialTheme.typography.bodySmall, color = colors.danger)
         }
+        HostCarReceivedNote(booking)
         HostActionChip("Message guest", Icons.Outlined.ChatBubbleOutline, onMessage)
         HorizontalDivider(color = colors.border)
+    }
+}
+
+/**
+ * Where the renter's "I have the car" confirmation stands. Hayame holds the payment until the
+ * renter confirms, so this is information only: the host never gets a button to confirm.
+ */
+@Composable
+private fun HostCarReceivedNote(booking: BookingDto) {
+    val colors = LocalHayameColors.current
+    val confirmed = !booking.carReceivedAt.isNullOrBlank()
+    if (!confirmed && !booking.awaitingCarReceived) return
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(colors.fieldBackground, RoundedCornerShape(12.dp))
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Icon(
+            if (confirmed) Icons.Outlined.CheckCircle else Icons.Outlined.HourglassEmpty,
+            contentDescription = null,
+            tint = if (confirmed) colors.success else colors.warning,
+            modifier = Modifier.padding(top = 1.dp).size(15.dp),
+        )
+        Text(
+            if (confirmed) {
+                "The renter has the car. See Earnings for your payout."
+            } else {
+                "Waiting for the renter to confirm they have the car. Ask them to tap \"I have the car\" in the app when you hand over the keys: your payout is released after that."
+            },
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.SemiBold,
+            color = colors.brandNavy,
+            modifier = Modifier.weight(1f),
+        )
     }
 }
 
@@ -1233,7 +1271,7 @@ fun HostEarningsScreen(viewModel: AppViewModel, onBack: () -> Unit, onOpenPayout
             CoachStep("hostEarnings.month", "This month", "What you've earned so far this month."),
             CoachStep("hostPayouts.earned", "What you earn", "The rental price, plus any delivery, insurance or outside-region charge you set. The service fee and the deposit are not yours."),
             CoachStep("hostPayouts.method", "Where you get paid", "Add your mobile money number or bank account here. Hayame sends your earnings to it, and emails you if it ever changes."),
-            CoachStep("hostPayouts.waiting", "When you get paid", "A trip is ready to pay the day after the car comes back. We send the money and email you the reference."),
+            CoachStep("hostPayouts.waiting", "When you get paid", "Hayame holds the renter's payment. When you hand over the car, the renter confirms in the app that they have it. Hayame then approves your payout and sends it to your mobile money or bank account, as long as there is no open dispute."),
             CoachStep("hostEarnings.trend", "Six-month trend", "Amber bars are trips still awaiting approval."),
         ),
     )
@@ -1343,7 +1381,7 @@ fun HostEarningsScreen(viewModel: AppViewModel, onBack: () -> Unit, onOpenPayout
                                         }
                                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                             HostCedisTile("Waiting to be paid", totals.waiting, Icons.Outlined.HourglassEmpty, colors.warning, Modifier.weight(1f).coachTarget("hostPayouts.waiting"))
-                                            HostCedisTile("Upcoming trips", totals.upcoming, Icons.Outlined.EventAvailable, colors.brandNavy, Modifier.weight(1f))
+                                            HostCedisTile("Held until pick-up", totals.upcoming, Icons.Outlined.EventAvailable, colors.brandNavy, Modifier.weight(1f))
                                         }
                                     }
                                 } else {
@@ -1681,9 +1719,9 @@ private fun HostPayoutLineRow(line: com.hayame.app.core.network.PayoutLine) {
     val (label, tint) = when (line.state) {
         "paid_out" -> "Paid" to colors.success
         "in_progress" -> "Being sent" to colors.brandBlue
-        "ready" -> "Ready to pay" to colors.brandBlue
+        "ready" -> "Being approved" to colors.brandBlue
         "on_hold" -> "On hold: dispute open" to colors.danger
-        "upcoming" -> "After the trip" to colors.mutedText
+        "upcoming" -> "Held until pick-up" to colors.mutedText
         else -> "" to colors.mutedText
     }
     val dates = listOfNotNull(line.startDate, line.endDate).map { hostDateLabel(it) }.distinct().joinToString(" to ")

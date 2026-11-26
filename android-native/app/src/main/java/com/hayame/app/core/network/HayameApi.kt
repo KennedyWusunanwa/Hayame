@@ -154,6 +154,14 @@ interface HayameApi {
         @Body body: BookingDecisionRequest,
     ): ApiMessageResponse
 
+    /** The renter confirms they have the car. Only the renter on the booking may call this. */
+    @POST("api/bookings/{id}/handover")
+    suspend fun confirmCarReceived(
+        @Path("id") bookingId: String,
+        @Header("Authorization") auth: String,
+        @Body body: JsonObject = JsonObject(emptyMap()),
+    ): CarReceivedEnvelope
+
     @GET("api/disputes")
     suspend fun getDisputes(@Header("Authorization") auth: String): DisputesEnvelope
 

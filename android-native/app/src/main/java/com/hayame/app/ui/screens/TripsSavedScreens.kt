@@ -50,12 +50,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ChatBubble
 import androidx.compose.material.icons.outlined.CreditCard
 import androidx.compose.material.icons.outlined.DirectionsCar
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.LocalOffer
 import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material.icons.outlined.Nightlight
@@ -74,6 +76,7 @@ import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -120,7 +123,10 @@ import com.hayame.app.ui.theme.LocalHayameColors
 import com.hayame.app.ui.theme.LocalDarkMode
 import com.hayame.app.ui.viewmodel.AppViewModel
 import kotlinx.coroutines.delay
+import java.time.Instant
 import java.time.LocalDate
+import java.time.OffsetDateTime
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import kotlin.math.roundToInt
@@ -161,6 +167,8 @@ internal fun TripsTab(
     val listState = rememberLazyListState()
     var segment by rememberSaveable { mutableIntStateOf(0) }
     var disputeTarget by remember { mutableStateOf<BookingDto?>(null) }
+    var carReceivedTarget by remember { mutableStateOf<BookingDto?>(null) }
+    val carReceivedState by viewModel.carReceivedState.collectAsState()
     var highlightedId by remember { mutableStateOf<String?>(null) }
 
     val knownCars = (carsState as? UiState.Success<List<CarDto>>)?.data.orEmpty()
@@ -181,6 +189,8 @@ internal fun TripsTab(
         .sortedByDescending { it.created_at.orEmpty() }
     val nextTrip = upcoming.firstOrNull()
     val otherUpcoming = upcoming.drop(1)
+    // Trips whose pick-up day has come and that the renter has not confirmed yet.
+    val awaitingCarReceived = if (isAuthenticated) (upcoming + past).filter { it.canConfirmCarReceived } else emptyList()
     val isLoading = bookingsState is UiState.Loading || bookingsState is UiState.Idle
     val subtitle = when {
         !isAuthenticated -> "Your bookings, past and present."
@@ -228,6 +238,14 @@ internal fun TripsTab(
             item(key = "trips-header") {
                 Spacer(modifier = Modifier.height(16.dp))
                 StaggeredAppear(index = 0) { TabHeader(title = "Trips", subtitle = subtitle) }
+            }
+            items(awaitingCarReceived, key = { "car-received-${it.id}" }) { booking ->
+                StaggeredAppear(index = 1) {
+                    CarReceivedPromptCard(
+                        title = carReceivedTitle(booking, carsById[booking.car_id.orEmpty()]),
+                        onConfirm = { carReceivedTarget = booking },
+                    )
+                }
             }
             if (resumableCheckout != null) {
                 item(key = "resume-checkout") {
@@ -309,6 +327,7 @@ internal fun TripsTab(
                                             onOpenCar = onOpenCarDetail,
                                             onMessage = { messageHostForTrip(viewModel, nextTrip, me, onOpenConversation) },
                                             onDispute = { disputeTarget = nextTrip },
+                                            onConfirmCarReceived = { carReceivedTarget = nextTrip },
                                         )
                                     }
                                 }
@@ -327,6 +346,7 @@ internal fun TripsTab(
                                                 onOpenCar = onOpenCarDetail,
                                                 onMessage = { messageHostForTrip(viewModel, booking, me, onOpenConversation) },
                                                 onDispute = { disputeTarget = booking },
+                                                onConfirmCarReceived = { carReceivedTarget = booking },
                                             )
                                         }
                                     }
@@ -356,6 +376,7 @@ internal fun TripsTab(
                                             onOpenCar = onOpenCarDetail,
                                             onMessage = { messageHostForTrip(viewModel, booking, me, onOpenConversation) },
                                             onDispute = { disputeTarget = booking },
+                                            onConfirmCarReceived = { carReceivedTarget = booking },
                                         )
                                     }
                                 }
@@ -376,6 +397,17 @@ internal fun TripsTab(
                 viewModel.createDispute(booking.id, reason)
                 disputeTarget = null
             },
+        )
+    }
+    carReceivedTarget?.let { booking ->
+        CarReceivedConfirmDialog(
+            inProgress = carReceivedState.inProgress,
+            error = carReceivedState.error?.takeIf { carReceivedState.bookingId == booking.id },
+            onDismiss = {
+                carReceivedTarget = null
+                viewModel.clearCarReceivedError()
+            },
+            onConfirm = { viewModel.confirmCarReceived(booking.id) { carReceivedTarget = null } },
         )
     }
     // Host vehicles shortcut is reachable from the profile; kept for callers.
@@ -546,6 +578,7 @@ private fun NextTripHeroCard(
     onOpenCar: (String) -> Unit,
     onMessage: () -> Unit,
     onDispute: () -> Unit,
+    onConfirmCarReceived: () -> Unit,
 ) {
     val colors = LocalHayameColors.current
     val today = LocalDate.now()
@@ -623,8 +656,15 @@ private fun NextTripHeroCard(
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             TripJourneyRail(journey = journey.copy(caption = null))
 
+            booking.carReceivedAt?.takeIf { it.isNotBlank() }?.let { CarReceivedConfirmedLine(it) }
+
             AnimatedVisibility(visible = showDetails, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
-                TripDetailsGrid(booking)
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (booking.canConfirmCarReceived) {
+                        CarReceivedPromptCard(title = carReceivedTitle(booking, car), onConfirm = onConfirmCarReceived, embedded = true)
+                    }
+                    TripDetailsGrid(booking)
+                }
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -819,6 +859,7 @@ private fun TripCard(
     onOpenCar: (String) -> Unit,
     onMessage: () -> Unit,
     onDispute: () -> Unit,
+    onConfirmCarReceived: () -> Unit,
 ) {
     val colors = LocalHayameColors.current
     val today = LocalDate.now()
@@ -878,8 +919,15 @@ private fun TripCard(
             }
         }
 
+        booking.carReceivedAt?.takeIf { it.isNotBlank() }?.let { CarReceivedConfirmedLine(it) }
+
         AnimatedVisibility(visible = showDetails, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
-            TripDetailsGrid(booking)
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (booking.canConfirmCarReceived) {
+                    CarReceivedPromptCard(title = carReceivedTitle(booking, car), onConfirm = onConfirmCarReceived, embedded = true)
+                }
+                TripDetailsGrid(booking)
+            }
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -969,6 +1017,117 @@ private fun TripDisputeDialog(booking: BookingDto, onDismiss: () -> Unit, onSubm
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Cancel", color = colors.mutedText, fontWeight = FontWeight.Bold) }
+        },
+    )
+}
+
+// MARK: Pick-up confirmation ("I have the car") ---------------------------------------------------
+//
+// Hayame holds the renter's payment until the renter says here that they have the car. Only
+// the renter's own booking ever carries `canConfirmCarReceived`, so hosts never see this.
+
+private fun carReceivedTitle(booking: BookingDto, car: CarDto?): String {
+    val title = booking.cars?.title?.trim()?.takeIf { it.isNotBlank() }
+        ?: car?.title?.trim()?.takeIf { it.isNotBlank() }
+    return if (title == null) "Do you have the car?" else "Do you have the $title?"
+}
+
+/** The day of an ISO timestamp on this phone, in the Trips date style. Null when unreadable. */
+private fun carReceivedDateLabel(raw: String): String? {
+    val date = runCatching { Instant.parse(raw).atZone(ZoneId.systemDefault()).toLocalDate() }.getOrNull()
+        ?: runCatching { OffsetDateTime.parse(raw).atZoneSameInstant(ZoneId.systemDefault()).toLocalDate() }.getOrNull()
+        ?: parseApiDate(raw.take(10))
+    return date?.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))
+}
+
+/**
+ * Asks the renter to confirm they have the car. On its own at the top of Trips it is a card
+ * like the "Finish your booking" one; [embedded] draws it as a panel inside a trip's details.
+ */
+@Composable
+private fun CarReceivedPromptCard(title: String, onConfirm: () -> Unit, embedded: Boolean = false) {
+    val colors = LocalHayameColors.current
+    val shape = RoundedCornerShape(if (embedded) 14.dp else 24.dp)
+    Surface(
+        shape = shape,
+        color = if (embedded) colors.fieldBackground else colors.cardBackground,
+        border = if (embedded) null else BorderStroke(1.2.dp, colors.brandBlue.copy(alpha = 0.4f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(
+                if (embedded) Modifier
+                else Modifier.shadow(10.dp, shape, ambientColor = colors.brandBlue.copy(alpha = 0.18f), spotColor = colors.brandBlue.copy(alpha = 0.18f)),
+            ),
+    ) {
+        Column(modifier = Modifier.padding(if (embedded) 12.dp else 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
+                Box(
+                    modifier = Modifier.size(36.dp).background(colors.brandBlue.copy(alpha = 0.14f), RoundedCornerShape(12.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Outlined.Key, contentDescription = null, tint = colors.brandBlue, modifier = Modifier.size(18.dp))
+                }
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = colors.brandNavy)
+                    Text(
+                        "Hayame is holding your payment. Once the host has handed you the keys and you are happy with the car, confirm it here.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.mutedText,
+                    )
+                }
+            }
+            SolidPillButton(text = "I have the car", modifier = Modifier.fillMaxWidth(), onClick = onConfirm)
+        }
+    }
+}
+
+/** Shown on a trip once the renter has confirmed, in place of the prompt. */
+@Composable
+private fun CarReceivedConfirmedLine(receivedAt: String) {
+    val colors = LocalHayameColors.current
+    val date = carReceivedDateLabel(receivedAt)
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Outlined.CheckCircle, contentDescription = null, tint = colors.success, modifier = Modifier.size(15.dp))
+        Text(
+            if (date == null) "Car confirmed as received." else "Car confirmed as received on $date.",
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.SemiBold,
+            color = colors.mutedText,
+        )
+    }
+}
+
+/** The second step: nothing is sent to the server until "Yes, I have the car" is tapped. */
+@Composable
+private fun CarReceivedConfirmDialog(inProgress: Boolean, error: String?, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    val colors = LocalHayameColors.current
+    AlertDialog(
+        onDismissRequest = { if (!inProgress) onDismiss() },
+        containerColor = colors.cardBackground,
+        title = { Text("Confirm you have the car", color = colors.brandNavy, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "Hayame holds your payment until you confirm. The host is paid after this. If something is wrong with the car, do not confirm: open a dispute or contact support instead.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.mutedText,
+                )
+                if (!error.isNullOrBlank()) {
+                    Text(error, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = colors.danger)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm, enabled = !inProgress) {
+                if (inProgress) {
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = colors.brandBlue)
+                } else {
+                    Text("Yes, I have the car", color = colors.brandBlue, fontWeight = FontWeight.Bold)
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !inProgress) { Text("Not yet", color = colors.mutedText, fontWeight = FontWeight.Bold) }
         },
     )
 }

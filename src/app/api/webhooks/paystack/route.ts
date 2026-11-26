@@ -1,5 +1,6 @@
 import { oldFeeStillHonoured, paymentFeePercent, serviceFeeWithPaymentCost } from "@/lib/bookings/service-fee";
-import { PAYOUTS_TABLE, closePayout } from "@/lib/payouts";
+import { PAYOUTS_TABLE } from "@/lib/payouts";
+import { settlePaystackPayout } from "@/lib/payout-notify";
 import { NextResponse } from "next/server";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { differenceInCalendarDays } from "date-fns";
@@ -75,10 +76,10 @@ export async function POST(req: Request) {
       if (transferReference.startsWith("hayame-payout-")) {
         const { data: payout } = await db.from(PAYOUTS_TABLE).select("id,channel").eq("reference", transferReference).maybeSingle();
         if (payout?.channel === "paystack") {
-          const outcome = event.event === "transfer.success" ? "paid" : event.event === "transfer.failed" ? "failed" : "reversed";
-          const reason = String(event?.data?.reason ?? event?.data?.gateway_response ?? "").slice(0, 300) || "Paystack reported that the transfer did not complete.";
-          // closePayout only acts on a payout still in the expected state, so a repeated webhook does nothing.
-          await closePayout(db, payout.id, outcome, outcome === "paid" ? undefined : reason);
+          const status = event.event === "transfer.success" ? "success" : event.event === "transfer.failed" ? "failed" : "reversed";
+          // Updates the record once (a repeated webhook does nothing), then tells the
+          // host the money has arrived, or the office that it did not.
+          await settlePaystackPayout(db, payout.id, status, String(event?.data?.reason ?? event?.data?.gateway_response ?? ""));
         }
       }
     } catch (error) {

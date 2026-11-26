@@ -29,6 +29,7 @@ import { can } from "@/lib/admin-permissions";
 import { resolveCarImage } from "@/lib/car-images";
 import { isOfflinePayment, offlineMethodLabel, offlinePaymentProgress } from "@/lib/offline-payments";
 import { describePaymentMethod, getPaystackTransaction, isPaystackConfigured, type PaystackTransaction } from "@/lib/paystack-reports";
+import { getHandovers } from "@/lib/handover";
 import {
   OPEN_DISPUTE_STATUSES,
   PAYOUT_ITEMS_TABLE,
@@ -50,9 +51,9 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PAYOUT_STATE_LABELS: Record<EarningState, string> = {
   paid_out: "Paid to the host",
   in_progress: "Payout in progress",
-  ready: "Ready to pay the host",
+  ready: "Waiting for approval on the Accounts & payouts page",
   on_hold: "On hold: there is an open dispute",
-  upcoming: "Payable the day after the car comes back",
+  upcoming: "Held until the renter confirms they have the car",
 };
 
 /** 0553788452 or +233 55 378 8452 to 233553788452, for WhatsApp links. */
@@ -111,6 +112,7 @@ export default async function AdminBookingPage({
     disputes,
     reviews,
     payoutItem,
+    handover,
     renterTrips,
     neighbours,
     conversations,
@@ -134,6 +136,7 @@ export default async function AdminBookingPage({
         .maybeSingle();
       return payout ? { ...payout, item_amount: Number(item.amount ?? 0) } : null;
     }, null),
+    safely(async () => (await getHandovers(db, [id])).byBooking.get(id) ?? null, null),
     safely(
       async () =>
         ((
@@ -227,7 +230,7 @@ export default async function AdminBookingPage({
   const refunded = booking.payment_status === "refunded" || booking.status === "refunded";
   const earns = everPaid(booking) && !refunded && ["confirmed", "completed"].includes(String(booking.status));
   const openDispute = disputes.some((row) => OPEN_DISPUTE_STATUSES.has(String(row.status ?? "").toLowerCase()));
-  const payoutState = earns ? earningState(booking, payoutItem ? { payoutStatus: String(payoutItem.status) } : undefined, openDispute) : null;
+  const payoutState = earns ? earningState(booking, payoutItem ? { payoutStatus: String(payoutItem.status) } : undefined, openDispute, handover) : null;
   const hayameKeeps = round2(
     Number(booking.platform_fee ?? 0) + share.commission + (hayameCar ? share.gross : 0) - (everPaid(booking) ? paystackFee.value : 0),
   );
@@ -392,6 +395,14 @@ export default async function AdminBookingPage({
                     </>
                   )}
                   <MoneyFact label={paystackFee.exact ? "Hayame keeps" : "Hayame keeps (about)"} value={hayameKeeps} strong note={keepsNote} />
+                  {handover?.confirmed_at ? (
+                    <Fact label="Car received">
+                      {handover.confirmed_by === "admin" ? `Confirmed by ${handover.confirmed_by_name ?? "the office"} for the renter` : "Confirmed by the renter"} on {formatMoment(handover.confirmed_at)}
+                      {handover.note ? `. Note: ${handover.note}` : ""}
+                    </Fact>
+                  ) : earns && !payoutItem ? (
+                    <Fact label="Car received">Not confirmed by the renter yet</Fact>
+                  ) : null}
                   {!hayameCar && payoutState ? <Fact label="Host payout">{PAYOUT_STATE_LABELS[payoutState]}</Fact> : null}
                   {payoutItem ? (
                     <Fact label="Payout record">

@@ -205,6 +205,14 @@ data class AccountDeletionUiState(
     val receivedMessage: String? = null,
 )
 
+/** Progress of the renter's "I have the car" confirmation. [bookingId] is the trip it belongs to. */
+data class CarReceivedUiState(
+    val bookingId: String? = null,
+    val inProgress: Boolean = false,
+    /** The server's own message when the confirmation was refused. */
+    val error: String? = null,
+)
+
 data class ListingSubmissionResult(
     val createdCar: CarDto? = null,
     val uploadedCount: Int = 0,
@@ -258,6 +266,9 @@ class AppViewModel(
 
     private val _bookingsState = MutableStateFlow<UiState<List<BookingDto>>>(UiState.Idle)
     val bookingsState: StateFlow<UiState<List<BookingDto>>> = _bookingsState.asStateFlow()
+
+    private val _carReceivedState = MutableStateFlow(CarReceivedUiState())
+    val carReceivedState: StateFlow<CarReceivedUiState> = _carReceivedState.asStateFlow()
 
     private val _conversationsState = MutableStateFlow<UiState<List<ConversationDto>>>(UiState.Idle)
     val conversationsState: StateFlow<UiState<List<ConversationDto>>> = _conversationsState.asStateFlow()
@@ -650,6 +661,7 @@ class AppViewModel(
             _me.value = null
             _favoritesState.value = UiState.Idle
             _bookingsState.value = UiState.Idle
+            _carReceivedState.value = CarReceivedUiState()
             _conversationsState.value = UiState.Idle
             _messagesState.value = UiState.Idle
             _selectedConversationId.value = null
@@ -1042,6 +1054,46 @@ class AppViewModel(
                 }
                 .onFailure { _snackbar.value = it.readableMessage("Unable to reject booking") }
         }
+    }
+
+    /**
+     * The renter confirms they have the car. Hayame holds the payment until this, and the
+     * host is paid after it, so it is only ever called from the renter's own confirm dialog.
+     */
+    fun confirmCarReceived(bookingId: String, onSuccess: () -> Unit = {}) {
+        if (_carReceivedState.value.inProgress) return
+        _carReceivedState.value = CarReceivedUiState(bookingId = bookingId, inProgress = true)
+        viewModelScope.launch {
+            runCatching { bookingRepository.confirmCarReceived(bookingId) }
+                .onSuccess { result ->
+                    val receivedAt = result.data?.carReceivedAt?.takeIf { it.isNotBlank() } ?: Instant.now().toString()
+                    (_bookingsState.value as? UiState.Success<List<BookingDto>>)?.let { current ->
+                        _bookingsState.value = UiState.Success(
+                            current.data.map { booking ->
+                                if (booking.id == bookingId) {
+                                    booking.copy(carReceivedAt = receivedAt, awaitingCarReceived = false, canConfirmCarReceived = false)
+                                } else {
+                                    booking
+                                }
+                            },
+                        )
+                    }
+                    _carReceivedState.value = CarReceivedUiState()
+                    _snackbar.value = result.message?.takeIf { it.isNotBlank() } ?: "Thank you. Enjoy your trip."
+                    loadBookings()
+                    onSuccess()
+                }
+                .onFailure {
+                    _carReceivedState.value = CarReceivedUiState(
+                        bookingId = bookingId,
+                        error = it.readableMessage("Couldn't save your confirmation. Please try again."),
+                    )
+                }
+        }
+    }
+
+    fun clearCarReceivedError() {
+        if (!_carReceivedState.value.inProgress) _carReceivedState.value = CarReceivedUiState()
     }
 
     fun createDispute(bookingId: String, reason: String) {

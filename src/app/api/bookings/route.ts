@@ -3,6 +3,7 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { getRequestUser } from "@/lib/supabase/request-auth";
 import { failJson } from "@/lib/api-errors";
+import { getHandovers, handoverEligibility } from "@/lib/handover";
 
 export async function GET(req: Request) {
   try {
@@ -97,6 +98,12 @@ export async function GET(req: Request) {
       conversationByPair.set(key, conversation.id);
     }
 
+    // Whether each car has been confirmed as received. If the lookup fails the
+    // bookings are still returned, just without the confirm button.
+    const handovers = admin
+      ? await getHandovers(admin, unique.map((item) => item.id)).catch(() => ({ available: false, byBooking: new Map() }))
+      : { available: false, byBooking: new Map() };
+
     const withRole = unique.map((item: any) => {
       const role = [];
       if (item.renter_id === user.id) role.push("renter");
@@ -108,10 +115,19 @@ export async function GET(req: Request) {
       const conversationId = conversationKey
         ? (conversationByPair.get(conversationKey) ?? null)
         : null;
+      const receivedAt: string | null = handovers.byBooking.get(item.id)?.confirmed_at ?? null;
+      const awaiting =
+        handovers.available && !receivedAt && item.status === "confirmed" && handoverEligibility(item).ok;
       return {
         ...item,
         role: role.join("+") || "guest",
         conversation_id: conversationId,
+        // When the renter confirmed they have the car (this releases the host's payout).
+        car_received_at: receivedAt,
+        // Pick-up day has come and nobody has confirmed the car yet (shown to the host too).
+        awaiting_car_received: awaiting,
+        // True for the renter from pick-up day until they confirm.
+        can_confirm_car_received: awaiting && item.renter_id === user.id,
       };
     });
     const sorted = [...withRole].sort((a: any, b: any) => {
