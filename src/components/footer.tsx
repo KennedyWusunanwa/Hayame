@@ -248,9 +248,23 @@ export function Footer() {
       <div className="border-t border-white/25">
         <div className="mx-auto flex max-w-6xl flex-col gap-2 px-6 py-5 text-sm !text-white/75 sm:flex-row sm:items-center sm:justify-between">
           <span>© {year} Hayame. All rights reserved.</span>
-          <span className="flex items-center gap-2">
-            <Lock className="h-4 w-4 text-white/60" aria-hidden />
-            Payments secured by Paystack · Built for Ghanaian roads.
+          <span className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-5">
+            {/* The certificate itself is on TrustedSite's own page; this is a
+                plain link to it (their badge images need the paid plan). */}
+            <a
+              href="https://www.trustedsite.com/verify?host=hayamegh.com"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-2 !text-white/90 underline decoration-white/30 underline-offset-4 hover:!text-white hover:decoration-white"
+            >
+              <ShieldCheck className="h-4 w-4 text-white/70" aria-hidden />
+              TrustedSite Certified Secure
+              <span className="sr-only"> (opens the certificate in a new tab)</span>
+            </a>
+            <span className="flex items-center gap-2">
+              <Lock className="h-4 w-4 text-white/60" aria-hidden />
+              Payments secured by Paystack · Built for Ghanaian roads.
+            </span>
           </span>
         </div>
       </div>

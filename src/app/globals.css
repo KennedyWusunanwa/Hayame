@@ -563,3 +563,10 @@ a:hover {
   outline-offset: 6px;
   border-radius: 999px;
 }
+
+/* TrustedSite's floating badge sits in the bottom-right corner, where the
+ * cookie banner's buttons are on a phone. Hide it until the visitor has
+ * answered the banner. */
+body:has([aria-labelledby="consent-title"]) #trustedsite-tm-image {
+  display: none !important;
+}
