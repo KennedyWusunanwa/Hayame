@@ -34,7 +34,7 @@ export const metadata: Metadata = {
   metadataBase,
   title: "Hayame - Ghana's No.1 Car Rental Service",
   description:
-    "Turo-style peer-to-peer car rental marketplace for Ghana. Rent anytime, anywhere.",
+    "Rent a car by the day from verified hosts across Ghana, or earn from the car you own. Pay with Mobile Money, card or bank transfer.",
   manifest: "/site.webmanifest",
   openGraph: {
     title: "Hayame - Ghana's No.1 Car Rental Service",
@@ -87,6 +87,9 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
+  // The site is designed in one light scheme; saying so stops browsers from
+  // guessing and keeps form controls light for visitors in dark mode.
+  colorScheme: "light",
 };
 
 export default function RootLayout({
@@ -102,6 +105,9 @@ export default function RootLayout({
         <noscript>
           <style>{`.reveal { opacity: 1 !important; transform: none !important; }`}</style>
         </noscript>
+        {/* For visitors who ask their device for less motion: no entrance, scroll
+            or looping animation anywhere. Inline so it applies before any stylesheet. */}
+        <style>{`@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; } }`}</style>
         <MessagingProvider>
           <div className="flex min-h-screen flex-col">
             <SiteChrome>

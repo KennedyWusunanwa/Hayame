@@ -1,31 +1,28 @@
 import { FeaturedCars } from "@/components/marketing/featured-cars";
 import { Hero } from "@/components/marketing/hero";
-import { HeroSearchBar } from "@/components/marketing/search-bar";
+import { HostEarnings } from "@/components/marketing/host-earnings";
 import { HowItWorks } from "@/components/marketing/how-it-works";
 import { HowToVideos } from "@/components/marketing/how-to-videos";
-import { HomeMetrics } from "@/components/marketing/home-metrics";
 import { MobileAppRedirect } from "@/components/marketing/mobile-app-redirect";
-import { TrustStrip } from "@/components/marketing/trust-strip";
 import { MobileAppPromo } from "@/components/marketing/mobile-app-promo";
-import { WhyChoose } from "@/components/marketing/why-choose";
+import { TrustBand } from "@/components/marketing/trust-band";
 
 export const revalidate = 300;
 
+/**
+ * The home page, in the Hayame design language (social/STYLE.md): calm fields
+ * of paper, blue and navy, one large two-tone headline per section, and the
+ * blue Hayame car on its road.
+ */
 export default function MarketingHome() {
   return (
-    <div className="bg-[#f6f7fb]">
+    <div className="bg-white">
       <MobileAppRedirect />
-      <div className="relative">
-        <Hero />
-        <div className="relative z-10 mx-auto max-w-6xl px-6">
-          <HeroSearchBar />
-        </div>
-      </div>
-      <HomeMetrics />
-      <TrustStrip />
+      <Hero />
       <FeaturedCars />
       <HowItWorks />
-      <WhyChoose />
+      <TrustBand />
+      <HostEarnings />
       <MobileAppPromo />
       <HowToVideos />
     </div>

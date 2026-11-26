@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
-import { CarCard } from "@/components/car-card";
+import { FeaturedCarsGrid } from "@/components/marketing/featured-cars-grid";
 import type { Database } from "@/lib/database.types";
 import { deriveHostBadgeType } from "@/lib/host-badges";
 import { createSupabasePublicClient } from "@/lib/supabase/public";
@@ -115,55 +115,47 @@ export async function FeaturedCars() {
   if (featured.length === 0) return null;
 
   return (
-    <section className="mx-auto max-w-6xl px-6 pt-14 pb-14 sm:pt-16 lg:pt-18">
-      <Reveal>
-        <div className="flex items-center justify-between">
-          <div>
-            <p className="text-sm font-semibold text-brand">
-              Featured Vehicles
-            </p>
-            <h2 className="text-2xl font-semibold text-foreground">
-              Featured cars across Ghana
-            </h2>
-          </div>
+    <section className="bg-white">
+      <Reveal className="mx-auto max-w-6xl px-6 py-16 sm:py-20 lg:py-24">
+        <div className="flex items-end justify-between gap-6">
+          <h2 className="display text-[clamp(2.25rem,5.2vw,3.5rem)] text-[#0A2B54]">
+            <span className="block">Pick a car.</span>
+            <span className="block text-brand">Hit the road.</span>
+          </h2>
           <Link
             href="/explore"
-            className="hidden items-center gap-1 text-sm font-semibold text-brand hover:underline md:inline-flex"
+            className="mb-1 hidden shrink-0 items-center gap-1.5 text-[15px] font-semibold text-[#0B67B0] hover:text-[#0A2B54] md:inline-flex"
           >
             See all cars
-            <ArrowRight className="h-4 w-4" />
+            <ArrowRight className="h-4 w-4" aria-hidden="true" />
           </Link>
         </div>
-        <div className="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          {featured.map((car) => (
-            <CarCard
-              key={car.id}
-              car={{
-                id: car.id,
-                title: car.title,
-                city: car.city,
-                region: car.region,
-                daily_price: car.daily_price,
-                rating: car.rating,
-                reviews: car.reviews,
-                car_type: car.car_type,
-                description: car.description,
-                image_url: car.image_url,
-                host_name: car.host_name,
-                host_avatar: car.host_avatar,
-                host_type: car.host_type,
-              }}
-              isFavorite={car.isFavorite}
-            />
-          ))}
+        <div className="mt-8">
+          <FeaturedCarsGrid
+            cars={featured.map((car) => ({
+              id: car.id,
+              title: car.title,
+              city: car.city,
+              region: car.region,
+              daily_price: car.daily_price,
+              rating: car.rating,
+              reviews: car.reviews,
+              car_type: car.car_type,
+              description: car.description,
+              image_url: car.image_url,
+              host_name: car.host_name,
+              host_avatar: car.host_avatar,
+              host_type: car.host_type,
+            }))}
+          />
         </div>
-        <div className="mt-10 flex justify-center">
+        <div className="mt-12 md:hidden">
           <Link
             href="/explore"
-            className="inline-flex h-12 items-center gap-2 rounded-xl bg-brand px-7 text-sm font-semibold !text-white shadow-sm transition-transform hover:scale-[1.02]"
+            className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-[#0A2B54] px-7 text-[15px] font-semibold !text-white"
           >
-            See more cars
-            <ArrowRight className="h-4 w-4" />
+            See all cars
+            <ArrowRight className="h-4 w-4" aria-hidden="true" />
           </Link>
         </div>
       </Reveal>

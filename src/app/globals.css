@@ -18,7 +18,7 @@ body {
     "rlig" 1,
     "calt" 1;
   font-family:
-    -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text",
+    var(--font-geist-sans), -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text",
     "Segoe UI", Inter, Roboto, Helvetica, Arial, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
@@ -423,4 +423,143 @@ a:hover {
   .seasonal-twinkle {
     animation: none;
   }
+}
+
+/* ---------------------------------------------------------------------
+ * Home page: the Hayame design language on the web (see social/STYLE.md).
+ * Calm fields of paper, blue and navy; one very large two-tone headline in
+ * Geist Black ending in a full stop; road marks you barely see; the blue
+ * Hayame car on its path.
+ * ------------------------------------------------------------------- */
+.display {
+  font-weight: 900;
+  letter-spacing: -0.035em;
+  line-height: 0.96;
+  text-wrap: balance;
+}
+/* Road marks: one drawing, coloured by the element's text colour. */
+.road-marks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-color: currentColor;
+  -webkit-mask: url("/home/road-marks.svg") 0 0 / 560px 560px;
+  mask: url("/home/road-marks.svg") 0 0 / 560px 560px;
+}
+/* Hero entrance: the path draws, then the car drives the last stretch. */
+@keyframes pathDraw {
+  from {
+    stroke-dashoffset: var(--path-length, 1200);
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes carArrive {
+  from {
+    opacity: 0;
+    transform: translate(-22%, -14%) scale(0.9);
+  }
+  60% {
+    opacity: 1;
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes wordRise {
+  from {
+    opacity: 0;
+    transform: translateY(0.35em);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.hero-path {
+  stroke-dasharray: var(--path-length, 1200);
+  animation: pathDraw 1300ms cubic-bezier(0.22, 1, 0.36, 1) 150ms both;
+}
+.hero-car {
+  animation: carArrive 1100ms cubic-bezier(0.22, 1, 0.36, 1) 520ms both;
+}
+.word-rise {
+  display: inline-block;
+  animation: wordRise 700ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes palmSway {
+  0%,
+  100% {
+    transform: rotate(-1.2deg);
+  }
+  50% {
+    transform: rotate(1.2deg);
+  }
+}
+.palm-sway {
+  transform-origin: 50% 100%;
+  transform-box: fill-box;
+  animation: palmSway 7s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .hero-path,
+  .hero-car,
+  .word-rise,
+  .palm-sway {
+    animation: none;
+  }
+}
+/* Range sliders in the earnings estimate. */
+.hy-range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 28px;
+  background: transparent;
+  cursor: pointer;
+}
+.hy-range::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 999px;
+  background: linear-gradient(
+    to right,
+    #1484d9 0 var(--fill, 50%),
+    #d5e2ef var(--fill, 50%) 100%
+  );
+}
+.hy-range::-moz-range-track {
+  height: 6px;
+  border-radius: 999px;
+  background: #d5e2ef;
+}
+.hy-range::-moz-range-progress {
+  height: 6px;
+  border-radius: 999px;
+  background: #1484d9;
+}
+.hy-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 26px;
+  height: 26px;
+  margin-top: -10px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 2px solid #1484d9;
+  box-shadow: 0 4px 12px rgba(10, 43, 84, 0.22);
+}
+.hy-range::-moz-range-thumb {
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 2px solid #1484d9;
+  box-shadow: 0 4px 12px rgba(10, 43, 84, 0.22);
+}
+.hy-range:focus-visible {
+  outline: 2px solid #1484d9;
+  outline-offset: 6px;
+  border-radius: 999px;
 }
