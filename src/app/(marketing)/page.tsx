@@ -6,6 +6,87 @@ import { HowToVideos } from "@/components/marketing/how-to-videos";
 import { MobileAppRedirect } from "@/components/marketing/mobile-app-redirect";
 import { MobileAppPromo } from "@/components/marketing/mobile-app-promo";
 import { TrustBand } from "@/components/marketing/trust-band";
+import {
+  FACEBOOK_URL,
+  INSTAGRAM_URL,
+  IOS_APP_STORE_URL,
+  SNAPCHAT_URL,
+  SUPPORT_ADDRESS,
+  SUPPORT_EMAIL,
+  X_URL,
+  YOUTUBE_CHANNEL_URL,
+} from "@/lib/support";
+
+const SITE = "https://www.hayamegh.com";
+
+/**
+ * What Hayame is, for search engines and assistants (schema.org). Every value
+ * here is also shown to visitors somewhere on the site; nothing is claimed in
+ * this block that a person could not read on the page.
+ */
+const structuredData = {
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Organization",
+      "@id": `${SITE}/#organization`,
+      name: "Hayame",
+      url: SITE,
+      logo: `${SITE}/logo.png`,
+      email: SUPPORT_EMAIL,
+      description:
+        "A car rental marketplace for Ghana. Rent a car by the day from verified hosts, or earn from the car you own.",
+      address: {
+        "@type": "PostalAddress",
+        streetAddress: SUPPORT_ADDRESS,
+        addressLocality: "Accra",
+        addressCountry: "GH",
+      },
+      areaServed: { "@type": "Country", name: "Ghana" },
+      contactPoint: {
+        "@type": "ContactPoint",
+        contactType: "customer support",
+        email: SUPPORT_EMAIL,
+        areaServed: "GH",
+        availableLanguage: "English",
+      },
+      sameAs: [INSTAGRAM_URL, FACEBOOK_URL, X_URL, SNAPCHAT_URL, YOUTUBE_CHANNEL_URL, IOS_APP_STORE_URL],
+    },
+    {
+      "@type": "WebSite",
+      "@id": `${SITE}/#website`,
+      url: SITE,
+      name: "Hayame",
+      inLanguage: "en",
+      publisher: { "@id": `${SITE}/#organization` },
+      potentialAction: {
+        "@type": "SearchAction",
+        target: {
+          "@type": "EntryPoint",
+          urlTemplate: `${SITE}/explore?q={search_term_string}`,
+        },
+        "query-input": "required name=search_term_string",
+      },
+    },
+    {
+      "@type": "AutoRental",
+      "@id": `${SITE}/#rental`,
+      name: "Hayame",
+      url: SITE,
+      image: `${SITE}/opengraph-image`,
+      parentOrganization: { "@id": `${SITE}/#organization` },
+      address: {
+        "@type": "PostalAddress",
+        streetAddress: SUPPORT_ADDRESS,
+        addressLocality: "Accra",
+        addressCountry: "GH",
+      },
+      areaServed: { "@type": "Country", name: "Ghana" },
+      currenciesAccepted: "GHS",
+      paymentAccepted: "Mobile Money, card, bank transfer",
+    },
+  ],
+};
 
 export const revalidate = 300;
 
@@ -17,6 +98,10 @@ export const revalidate = 300;
 export default function MarketingHome() {
   return (
     <div className="bg-white">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData) }}
+      />
       <MobileAppRedirect />
       <Hero />
       <FeaturedCars />
