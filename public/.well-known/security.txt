@@ -1,0 +1,5 @@
+# How to report a security problem with Hayame (RFC 9116).
+Contact: mailto:support@hayamegh.com
+Expires: 2027-11-26T00:00:00.000Z
+Preferred-Languages: en
+Canonical: https://www.hayamegh.com/.well-known/security.txt
