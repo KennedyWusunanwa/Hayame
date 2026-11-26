@@ -58,6 +58,10 @@ type BookingRow = {
   role?: string;
   conversation_id?: string | null;
   created_at?: string | null;
+  /** When the renter confirmed they have the car. The host is paid after this. */
+  car_received_at?: string | null;
+  awaiting_car_received?: boolean;
+  can_confirm_car_received?: boolean;
   cars?: {
     id?: string | null;
     owner_id?: string | null;
@@ -79,6 +83,40 @@ export function BookingsTable({ mode = "host" }: { mode?: "host" | "renter" }) {
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [disputingId, setDisputingId] = useState<string | null>(null);
   const [messagingId, setMessagingId] = useState<string | null>(null);
+  const [receivingId, setReceivingId] = useState<string | null>(null);
+
+  /** The renter says they have the car. Hayame holds the payment until this. */
+  const confirmReceived = async (booking: BookingRow) => {
+    const sure = window.confirm(
+      `Confirm that you have received the ${booking.cars?.title ?? "car"} and are happy with it?\n\nHayame holds your payment until you confirm. The host is paid after this. If something is wrong with the car, cancel this and open a dispute instead.`,
+    );
+    if (!sure) return;
+    try {
+      setReceivingId(booking.id);
+      const res = await fetch(`/api/bookings/${booking.id}/handover`, { method: "POST" });
+      const payload = (await res.json().catch(() => ({}))) as {
+        message?: string;
+        data?: { car_received_at?: string | null };
+      };
+      if (!res.ok) throw new Error(payload.message ?? "Couldn't save your confirmation.");
+      setRows((prev) =>
+        prev.map((row) =>
+          row.id === booking.id
+            ? {
+                ...row,
+                car_received_at: payload.data?.car_received_at ?? new Date().toISOString(),
+                awaiting_car_received: false,
+                can_confirm_car_received: false,
+              }
+            : row,
+        ),
+      );
+    } catch (err: any) {
+      alert(friendlyError(err, "Couldn't save your confirmation. Please try again."));
+    } finally {
+      setReceivingId(null);
+    }
+  };
 
   const load = async () => {
     try {
@@ -247,6 +285,8 @@ export function BookingsTable({ mode = "host" }: { mode?: "host" | "renter" }) {
               onAction={handleAction}
               onDispute={openDispute}
               onMessage={startConversation}
+              receivingId={receivingId}
+              onReceived={confirmReceived}
             />
           </CardContent>
         </Card>
@@ -275,6 +315,8 @@ export function BookingsTable({ mode = "host" }: { mode?: "host" | "renter" }) {
             onAction={handleAction}
             onDispute={openDispute}
             onMessage={startConversation}
+            receivingId={receivingId}
+            onReceived={confirmReceived}
           />
         </CardContent>
       </Card>
@@ -294,6 +336,8 @@ export function BookingsTable({ mode = "host" }: { mode?: "host" | "renter" }) {
             onAction={handleAction}
             onDispute={openDispute}
             onMessage={startConversation}
+            receivingId={receivingId}
+            onReceived={confirmReceived}
           />
         </CardContent>
       </Card>
@@ -311,6 +355,8 @@ function BookingsList({
   onAction,
   onDispute,
   onMessage,
+  receivingId,
+  onReceived,
 }: {
   rows: BookingRow[];
   isOwnerView: boolean;
@@ -321,6 +367,8 @@ function BookingsList({
   onAction: (id: string, action: "approve" | "reject") => void;
   onDispute: (id: string) => void;
   onMessage: (booking: BookingRow, isOwnerView: boolean) => void;
+  receivingId: string | null;
+  onReceived: (booking: BookingRow) => void;
 }) {
   if (rows.length === 0 && !loading) {
     return (
@@ -330,8 +378,32 @@ function BookingsList({
     );
   }
 
+  const toConfirm = isOwnerView ? [] : rows.filter((row) => row.can_confirm_car_received);
+
   return (
     <div className="space-y-4">
+      {toConfirm.map((booking) => (
+        <div
+          key={`confirm-${booking.id}`}
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#1484D9]/30 bg-[#F2F6FA] p-4"
+        >
+          <div className="min-w-0">
+            <p className="text-sm font-semibold text-[#0A2B54]">
+              Do you have the {booking.cars?.title ?? "car"}?
+            </p>
+            <p className="mt-0.5 text-sm text-gray-600">
+              Hayame is holding your payment. Once the host has handed you the
+              keys and you are happy with the car, confirm it here.
+            </p>
+          </div>
+          <Button
+            onClick={() => onReceived(booking)}
+            disabled={receivingId === booking.id}
+          >
+            {receivingId === booking.id ? "Saving..." : "I have the car"}
+          </Button>
+        </div>
+      ))}
       <div className="space-y-3 md:hidden">
         {rows.map((booking) => {
           const awaiting = booking.status === "awaiting_host";
@@ -397,6 +469,7 @@ function BookingsList({
                         {paymentLabel(booking.payment_status)}
                       </Badge>
                     </div>
+                    <HandoverNote booking={booking} isOwnerView={isOwnerView} />
                     <p className="mt-2 text-xs text-gray-700">
                       {formatDateLabel(booking.start_date)} to{" "}
                       {formatDateLabel(booking.end_date)} | {durationNights}{" "}
@@ -422,6 +495,16 @@ function BookingsList({
 
               <div className="border-t border-border px-3 pb-3 pt-2">
                 <div className="mb-3 flex flex-wrap gap-2">
+                  {!isOwnerView && booking.can_confirm_car_received ? (
+                    <Button
+                      size="sm"
+                      className="h-8 px-3 text-xs"
+                      onClick={() => onReceived(booking)}
+                      disabled={receivingId === booking.id}
+                    >
+                      {receivingId === booking.id ? "Saving..." : "I have the car"}
+                    </Button>
+                  ) : null}
                   <Button
                     size="sm"
                     variant="outline"
@@ -677,6 +760,7 @@ function BookingsList({
                         <p className="text-xs text-gray-600">
                           {statusSummaryLabel(booking.status)}
                         </p>
+                        <HandoverNote booking={booking} isOwnerView={isOwnerView} />
                         {booking.cars?.cancellation_policy ? (
                           <div className="text-xs text-gray-600">
                             <span className="inline-flex rounded-full bg-gray-100 px-2 py-1 font-semibold capitalize text-gray-700">
@@ -696,6 +780,18 @@ function BookingsList({
                     </TableCell>
                     <TableCell className="relative z-10 align-top">
                       <div className="ml-auto flex w-full max-w-[136px] flex-col gap-2">
+                        {!isOwnerView && booking.can_confirm_car_received ? (
+                          <Button
+                            size="sm"
+                            className="h-9 w-full justify-center rounded-lg px-2 text-xs font-semibold"
+                            onClick={() => onReceived(booking)}
+                            disabled={receivingId === booking.id}
+                          >
+                            {receivingId === booking.id
+                              ? "Saving..."
+                              : "I have the car"}
+                          </Button>
+                        ) : null}
                         <Button
                           size="sm"
                           variant="outline"
@@ -751,6 +847,33 @@ function BookingsList({
         </div>
       </div>
     </div>
+  );
+}
+
+/** Where the handover stands, in a line: the host is paid once the renter has the car. */
+function HandoverNote({
+  booking,
+  isOwnerView,
+}: {
+  booking: BookingRow;
+  isOwnerView: boolean;
+}) {
+  if (booking.car_received_at) {
+    return (
+      <p className="mt-2 text-xs font-semibold text-emerald-700">
+        {isOwnerView
+          ? `The renter has the car (confirmed ${formatDateLabel(booking.car_received_at)}). See Earnings for your payout.`
+          : `Car confirmed as received on ${formatDateLabel(booking.car_received_at)}.`}
+      </p>
+    );
+  }
+  if (!booking.awaiting_car_received) return null;
+  return (
+    <p className="mt-2 text-xs font-semibold text-amber-700">
+      {isOwnerView
+        ? "Waiting for the renter to confirm they have the car. Ask them to do it in the app when you hand over the keys: your payout is released after that."
+        : "Confirm when you have the car."}
+    </p>
   );
 }
 

@@ -12,6 +12,8 @@ import {
   normaliseBankAccount,
   normaliseGhanaMobile,
   payoutMethodDto,
+  registerTransferRecipient,
+  removeTransferRecipient,
   resolveAccountName,
 } from "@/lib/payouts";
 import { checkRateLimit } from "@/lib/rate-limit";
@@ -104,6 +106,19 @@ export async function PUT(req: Request) {
     if (error) {
       if (isMissingPayoutTables(error)) return NextResponse.json({ message: UNAVAILABLE }, { status: 503 });
       throw error;
+    }
+
+    // Paystack is told about the account straight away, so a payout can be sent to
+    // it the moment it is approved. If Paystack cannot be reached the account is
+    // still saved, and it is registered when the first payout is approved.
+    if (saved && process.env.PAYSTACK_SECRET_KEY) {
+      try {
+        saved.paystack_recipient_code = await registerTransferRecipient(db, saved, user.id);
+        const previous = current.row?.paystack_recipient_code;
+        if (previous && previous !== saved.paystack_recipient_code) await removeTransferRecipient(previous);
+      } catch (registerError) {
+        console.error("[payouts/method] could not register the account with Paystack", registerError);
+      }
     }
 
     const changed = Boolean(current.row);

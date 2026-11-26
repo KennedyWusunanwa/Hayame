@@ -2170,3 +2170,186 @@ export function buildAdminAccountDeletionEmail(params: {
     cta: { label: "Open user", url: `${siteUrl}/admin/users/${params.userId}` },
   });
 }
+
+// ---------------------------------------------------------------------------
+// Handover: the renter confirms they have the car, which releases the host's
+// payout for the office to approve.
+// ---------------------------------------------------------------------------
+
+function renderPersonNotice(input: {
+  subject: string;
+  eyebrow: string;
+  heading: string;
+  name?: string | null;
+  paragraphs: string[];
+  rows?: Array<{ label: string; value: string }>;
+  cta?: { label: string; url: string };
+  small?: string;
+}) {
+  const plainName = input.name?.trim().split(/\s+/)[0] || "there";
+  const rows = (input.rows ?? []).filter((row) => row.value && row.value.trim());
+  const html = `
+    <div style="font-family: ${FONT_STACK}; line-height: 1.6; color: ${INK};">
+      <p style="margin: 0 0 8px; font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: ${BRAND};">${escapeHtml(input.eyebrow)}</p>
+      <h2 style="margin: 0 0 16px; font-size: 22px; font-weight: 600;">${escapeHtml(input.heading)}</h2>
+      <p style="margin: 0 0 12px;">Hi ${escapeHtml(plainName)},</p>
+      ${input.paragraphs.map((line) => `<p style="margin: 0 0 12px;">${escapeHtml(line)}</p>`).join("")}
+      ${
+        rows.length
+          ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-top: 1px solid ${BORDER};">${rows
+              .map((row) => metaRow(escapeHtml(row.label), escapeHtml(row.value)))
+              .join("")}</table>`
+          : ""
+      }
+      ${input.cta ? ctaButton(input.cta.url, escapeHtml(input.cta.label)) : ""}
+      ${input.small ? `<p style="margin: 12px 0 0; font-size: 13px; color: ${MUTED};">${escapeHtml(input.small)}</p>` : ""}
+    </div>
+  `;
+  const text = [
+    input.heading,
+    "",
+    `Hi ${plainName},`,
+    "",
+    ...input.paragraphs.flatMap((line) => [line, ""]),
+    ...rows.map((row) => `${row.label}: ${row.value}`),
+    ...(rows.length ? [""] : []),
+    ...(input.cta ? [`${input.cta.label}: ${input.cta.url}`, ""] : []),
+    ...(input.small ? [input.small] : []),
+  ]
+    .join("\n")
+    .trim();
+  return { subject: input.subject, ...withOfficialFooter(html, text) };
+}
+
+/** To the renter, on pick-up day: tell us when you have the car. */
+export function buildHandoverReminderEmail(params: {
+  renterName?: string | null;
+  carTitle: string;
+  startDate: string;
+  endDate: string;
+}) {
+  return renderPersonNotice({
+    subject: `${appName}: Tell us when you have the ${params.carTitle}`,
+    eyebrow: "Your trip starts today",
+    heading: "Got the car? Confirm it",
+    name: params.renterName,
+    paragraphs: [
+      `Your trip in the ${params.carTitle} starts today. When the host hands you the keys, check the car, then confirm in ${appName} that you have received it.`,
+      `${appName} holds your payment until you confirm. The host is only paid after that, so please do it as soon as you have the car and are happy with it.`,
+    ],
+    rows: [
+      { label: "Car", value: params.carTitle },
+      { label: "Trip", value: `${params.startDate} to ${params.endDate}` },
+    ],
+    cta: { label: "I have the car", url: `${siteUrl}/dashboard/bookings` },
+    small:
+      "Something wrong with the car, or the host has not turned up? Do not confirm. Reply to this email or open a dispute on the booking and we will step in.",
+  });
+}
+
+/** To the host: the renter has the car and the payout is with Hayame for approval. */
+export function buildHostHandoverConfirmedEmail(params: {
+  hostName?: string | null;
+  renterName: string;
+  carTitle: string;
+  amount: number;
+  hasPayoutAccount: boolean;
+}) {
+  return renderPersonNotice({
+    subject: `${appName}: ${params.renterName} has your ${params.carTitle}`,
+    eyebrow: "Payouts",
+    heading: "The renter has the car",
+    name: params.hostName,
+    paragraphs: [
+      `${params.renterName} has confirmed that they received your ${params.carTitle}.`,
+      params.hasPayoutAccount
+        ? `Your earnings of ${formatCurrency(params.amount)} for this trip are now being approved by ${appName}. We will email you again when the money has been sent.`
+        : `Your earnings of ${formatCurrency(params.amount)} for this trip are ready, but you have not told us where to pay you. Add your mobile money number or bank account under Earnings and we will send it.`,
+    ],
+    rows: [
+      { label: "Car", value: params.carTitle },
+      { label: "You earn", value: formatCurrency(params.amount) },
+    ],
+    cta: { label: params.hasPayoutAccount ? "See your earnings" : "Add payout account", url: `${siteUrl}/host/earnings` },
+  });
+}
+
+/** To the office: a renter has the car, so a host payout is waiting for approval. */
+export function buildAdminHandoverConfirmedEmail(params: {
+  bookingId: string;
+  renterName: string;
+  hostName: string;
+  carTitle: string;
+  startDate: string;
+  endDate: string;
+  amount: number;
+  confirmedBy: "renter" | "admin";
+  payoutAccount: string | null;
+  hayameOwned: boolean;
+}) {
+  return renderAdminNotice({
+    subject: `[${appName} Admin] Renter has the car: ${params.hayameOwned ? "trip started" : `approve ${formatCurrency(params.amount)} for ${params.hostName}`}`,
+    eyebrow: "Host payout",
+    heading: `${params.renterName} has received the ${params.carTitle}`,
+    intro: params.hayameOwned
+      ? "The renter has confirmed that they received the car. This car belongs to Hayame, so there is no host to pay."
+      : params.payoutAccount
+        ? "The renter has confirmed that they received the car. The host's money is being held. Check that everything is in order, then approve it and it is sent to the host."
+        : "The renter has confirmed that they received the car, but the host has not said where they want to be paid. Ask the host to add a payout account, then approve the payment.",
+    rows: [
+      { label: "Booking", value: shortId(params.bookingId) },
+      { label: "Renter", value: params.renterName },
+      { label: "Host", value: params.hostName },
+      { label: "Car", value: params.carTitle },
+      { label: "Trip", value: `${params.startDate} to ${params.endDate}` },
+      { label: "Host is owed", value: params.hayameOwned ? "Nothing (Hayame's car)" : formatCurrency(params.amount) },
+      { label: "Paid to", value: params.hayameOwned ? "" : (params.payoutAccount ?? "No payout account yet") },
+      { label: "Confirmed by", value: params.confirmedBy === "renter" ? "The renter, in the app" : "The office, for the renter" },
+    ],
+    cta: { label: params.hayameOwned ? "Open booking" : "Approve the payout", url: params.hayameOwned ? `${siteUrl}/admin/bookings/${params.bookingId}` : `${siteUrl}/admin/accounting?tab=hosts` },
+    links: params.hayameOwned ? [] : [{ label: "Open booking", url: `${siteUrl}/admin/bookings/${params.bookingId}` }],
+  });
+}
+
+/** To the office: renters who were due to pick up but have not confirmed. */
+export function buildAdminHandoverOverdueEmail(params: {
+  trips: Array<{ bookingId: string; renterName: string; renterPhone: string | null; carTitle: string; startDate: string }>;
+}) {
+  const count = params.trips.length;
+  return renderAdminNotice({
+    subject: `[${appName} Admin] ${count} renter${count === 1 ? " has" : "s have"} not confirmed pick-up`,
+    eyebrow: "Host payout",
+    heading: `${count} trip${count === 1 ? "" : "s"} started without a pick-up confirmation`,
+    intro:
+      "These renters were due to collect their car and have not confirmed it in the app. Call them. If they have the car, mark it as received on the booking and the host's payout moves to approval.",
+    rows: params.trips.slice(0, 12).map((trip) => ({
+      label: `${trip.carTitle} (${shortId(trip.bookingId)})`,
+      value: `${trip.renterName}${trip.renterPhone ? `, ${trip.renterPhone}` : ""}, from ${trip.startDate}`,
+    })),
+    cta: { label: "Open payouts", url: `${siteUrl}/admin/accounting?tab=hosts` },
+  });
+}
+
+/** To the office: Paystack could not deliver a payout. */
+export function buildAdminPayoutFailedEmail(params: {
+  hostName: string;
+  amount: number;
+  reference: string;
+  reason: string;
+  outcome: "failed" | "reversed";
+}) {
+  return renderAdminNotice({
+    subject: `[${appName} Admin] Payout ${params.outcome === "failed" ? "did not go through" : "came back"}: ${formatCurrency(params.amount)} for ${params.hostName}`,
+    eyebrow: "Host payout",
+    heading: `Paystack ${params.outcome === "failed" ? "could not send" : "returned"} ${formatCurrency(params.amount)}`,
+    intro:
+      "The host has not been paid. The trips in this payout are ready to approve again. Check the host's account details with them before you resend.",
+    rows: [
+      { label: "Host", value: params.hostName },
+      { label: "Amount", value: formatCurrency(params.amount) },
+      { label: "Reference", value: params.reference },
+      { label: "What Paystack said", value: params.reason },
+    ],
+    cta: { label: "Open payouts", url: `${siteUrl}/admin/accounting?tab=hosts` },
+  });
+}

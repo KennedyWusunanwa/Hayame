@@ -3877,6 +3877,19 @@ private struct HostBookingCard: View {
                 }
             }
 
+            // Where the handover stands: the payout is released once the renter has the car.
+            if booking.carReceivedAt != nil {
+                Label("The renter has the car. See Earnings for your payout.", systemImage: "checkmark.circle.fill")
+                    .font(.hayame(size: 12, weight: .semibold))
+                    .foregroundStyle(HayameTheme.success)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if booking.awaitingCarReceived {
+                Label("Waiting for the renter to confirm they have the car. Ask them to tap \u{201C}I have the car\u{201D} in the app when you hand over the keys: your payout is released after that.", systemImage: "hourglass")
+                    .font(.hayame(size: 12, weight: .semibold))
+                    .foregroundStyle(HayameTheme.warning)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
             if showDetails {
                 VStack(alignment: .leading, spacing: 6) {
                     HostDetailLine(label: "Trip use area", value: tripUse)
@@ -4384,7 +4397,7 @@ struct HostEarningsScreen: View {
                     )
                     .coachMark("hostPayouts.waiting")
                     HostEarningTile(
-                        title: "Upcoming trips",
+                        title: "Held until pick-up",
                         value: HostMoney.format(Int(payouts.totals.upcoming.rounded())),
                         placeholder: "GHS 0",
                         systemImage: "calendar.badge.clock",

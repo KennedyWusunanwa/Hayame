@@ -1,4 +1,5 @@
 import "server-only";
+import { getHandovers, type HandoverRow } from "@/lib/handover";
 
 // Host payouts: where each host is paid (a bank account or a mobile money
 // wallet), what each booking earns them, and the ledger of payments made.
@@ -7,8 +8,11 @@ import "server-only";
 //   * A host earns the charges they set themselves: the rental, their insurance,
 //     delivery and outside-region fees, less HOST_COMMISSION_PERCENT (0 today).
 //     Hayame keeps the service fee. The refundable deposit is never earnings.
-//   * A booking becomes payable the day after the car comes back, provided it was
-//     paid for, was not refunded, and has no open dispute.
+//   * Hayame holds what the renter paid. A booking is released for payment when
+//     the renter confirms they have the car (or the office confirms it for them),
+//     provided it was paid for, was not refunded, and has no open dispute. A trip
+//     that has ended is released too, so money is never stuck on a missed tap.
+//   * Nothing is sent until an admin approves it.
 //   * A booking can be paid out once. The database enforces it (unique index).
 //   * Cars on an account marked `app_metadata.hayame_fleet` belong to Hayame: their
 //     bookings are Hayame's revenue and are never owed or paid out.
@@ -356,15 +360,29 @@ function todayUtc() {
   return new Date().toISOString().slice(0, 10);
 }
 
-/** Where a paid booking stands for payout purposes. */
+/** Why a booking's money can be paid: who said the renter has the car. */
+export type ReleaseReason = "renter" | "admin" | "trip_over";
+
+/** What released this booking's money, or null while Hayame is still holding it. */
+export function releaseReason(booking: BookingMoney, handover?: Pick<HandoverRow, "confirmed_at" | "confirmed_by"> | null): ReleaseReason | null {
+  if (handover?.confirmed_at) return handover.confirmed_by === "admin" ? "admin" : "renter";
+  const tripOver = booking.status === "completed" || (booking.status === "confirmed" && booking.end_date < todayUtc());
+  return tripOver ? "trip_over" : null;
+}
+
+/**
+ * Where a paid booking stands for payout purposes.
+ *   upcoming: Hayame is holding the money; the renter has not confirmed the car.
+ *   ready:    released, waiting for an admin to approve the payment.
+ */
 export function earningState(
   booking: BookingMoney,
   item: { payoutStatus: string } | undefined,
   hasOpenDispute: boolean,
+  handover?: Pick<HandoverRow, "confirmed_at" | "confirmed_by"> | null,
 ): EarningState {
   if (item) return item.payoutStatus === "paid" ? "paid_out" : "in_progress";
-  const tripOver = booking.status === "completed" || (booking.status === "confirmed" && booking.end_date < todayUtc());
-  if (!tripOver) return "upcoming";
+  if (!releaseReason(booking, handover)) return "upcoming";
   return hasOpenDispute ? "on_hold" : "ready";
 }
 
@@ -377,6 +395,10 @@ export type LedgerLine = {
   amount: number;
   state: EarningState;
   payout_id: string | null;
+  /** When the renter (or the office for them) confirmed they have the car. */
+  received_at: string | null;
+  /** What released the money for payment; null while it is still held. */
+  release: ReleaseReason | null;
 };
 
 export type HostLedger = {
@@ -468,10 +490,13 @@ export async function getHostLedger(db: any, hostId: string): Promise<HostLedger
     }
   }
 
+  const handovers = await getHandovers(db, bookingIds);
+
   const ledger: HostLedger = { ...empty, lines: [], totals: { ...empty.totals } };
   for (const booking of bookings) {
     const item = items.get(booking.id);
-    const state = earningState(booking, item, disputed.has(booking.id));
+    const handover = handovers.byBooking.get(booking.id) ?? null;
+    const state = earningState(booking, item, disputed.has(booking.id), handover);
     const amount = hostShare(booking).net;
     ledger.lines.push({
       booking_id: booking.id,
@@ -482,6 +507,8 @@ export async function getHostLedger(db: any, hostId: string): Promise<HostLedger
       amount,
       state,
       payout_id: item?.payoutId ?? null,
+      received_at: handover?.confirmed_at ?? null,
+      release: releaseReason(booking, handover),
     });
     ledger.totals.earned = round2(ledger.totals.earned + amount);
     ledger.totals[state] = round2(ledger.totals[state] + amount);
@@ -509,36 +536,103 @@ export function paystackTransfersEnabled() {
   return String(process.env.PAYSTACK_TRANSFERS_ENABLED ?? "").toLowerCase() === "true" && Boolean(process.env.PAYSTACK_SECRET_KEY);
 }
 
-async function paystackPost(path: string, body: Record<string, unknown>) {
+async function paystackCall(method: "GET" | "POST" | "DELETE", path: string, body?: Record<string, unknown>) {
   const secret = process.env.PAYSTACK_SECRET_KEY;
   if (!secret) throw new Error("Paystack is not set up.");
-  const res = await fetch(`${PAYSTACK_BASE}${path}`, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${secret}`, "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-    cache: "no-store",
-  });
-  const payload = (await res.json().catch(() => null)) as any;
-  if (!res.ok || payload?.status === false) {
-    throw new Error(String(payload?.message ?? `Paystack ${path} failed (${res.status})`));
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15000);
+  try {
+    const res = await fetch(`${PAYSTACK_BASE}${path}`, {
+      method,
+      headers: { Authorization: `Bearer ${secret}`, ...(body ? { "Content-Type": "application/json" } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+      cache: "no-store",
+      signal: controller.signal,
+    });
+    const payload = (await res.json().catch(() => null)) as any;
+    if (!res.ok || payload?.status === false) {
+      throw new Error(String(payload?.message ?? `Paystack ${path} failed (${res.status})`));
+    }
+    return payload?.data;
+  } finally {
+    clearTimeout(timer);
   }
-  return payload?.data;
 }
 
-/** Registers the host's account with Paystack once, so transfers can be sent to it. */
-export async function ensureTransferRecipient(db: any, method: PayoutMethodRow) {
-  if (method.paystack_recipient_code) return method.paystack_recipient_code;
+const paystackPost = (path: string, body: Record<string, unknown>) => paystackCall("POST", path, body);
+
+/** What Paystack charges Hayame to send a payout in Ghana, in cedis. */
+export const PAYSTACK_TRANSFER_FEE: Record<PayoutMethodKind, number> = { mobile_money: 1, bank: 8 };
+/** The smallest amount Paystack will send. */
+export const PAYSTACK_MIN_TRANSFER = 10;
+
+/**
+ * Registers a payout account with Paystack as a transfer recipient and stores
+ * the code Paystack gives back. Called every time a host saves an account, so
+ * Paystack always holds the account the host has on file.
+ */
+export async function registerTransferRecipient(db: any, method: PayoutMethodRow, hostId = method.host_id) {
   const data = await paystackPost("/transferrecipient", {
     type: method.method === "mobile_money" ? "mobile_money" : "ghipss",
     name: method.account_name,
     account_number: method.account_number,
     bank_code: method.provider_code,
     currency: "GHS",
+    description: "Hayame host payout",
+    metadata: { host_id: hostId },
   });
   const code = String(data?.recipient_code ?? "");
   if (!code) throw new Error("Paystack did not return a recipient for this account.");
   await db.from(PAYOUT_METHODS_TABLE).update({ paystack_recipient_code: code }).eq("id", method.id);
   return code;
+}
+
+/** The Paystack recipient for this account, registering it now if that has not happened yet. */
+export async function ensureTransferRecipient(db: any, method: PayoutMethodRow) {
+  if (method.paystack_recipient_code) return method.paystack_recipient_code;
+  return registerTransferRecipient(db, method);
+}
+
+/** Removes an account the host no longer uses from Paystack. Never throws. */
+export async function removeTransferRecipient(recipientCode?: string | null) {
+  if (!recipientCode) return;
+  try {
+    await paystackCall("DELETE", `/transferrecipient/${encodeURIComponent(recipientCode)}`);
+  } catch (error) {
+    console.error("[payouts] could not remove the old Paystack recipient", error);
+  }
+}
+
+/** Cedis in the Paystack balance right now, or null if Paystack cannot be reached. */
+export async function paystackBalanceCedis(): Promise<number | null> {
+  try {
+    const data = (await paystackCall("GET", "/balance")) as any[];
+    const ghs = (data ?? []).find((item) => String(item?.currency ?? "").toUpperCase() === "GHS");
+    return ghs ? Number(ghs.balance ?? 0) / 100 : 0;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Marker kept in a payout's failure_reason while Paystack waits for the code it
+ * sent to the business owner's phone. Cleared when the payout is confirmed.
+ */
+export const AWAITING_PAYSTACK_CODE = "awaiting_paystack_code";
+
+/** Completes a transfer that Paystack is holding for a one-time code. */
+export async function finalizePaystackTransfer(transferCode: string, otp: string) {
+  const data = await paystackPost("/transfer/finalize_transfer", { transfer_code: transferCode, otp });
+  return { status: String(data?.status ?? "pending") };
+}
+
+/** Asks Paystack how a transfer ended, for when its webhook has not arrived. */
+export async function lookUpPaystackTransfer(reference: string) {
+  const data = await paystackCall("GET", `/transfer/verify/${encodeURIComponent(reference)}`);
+  return {
+    status: String(data?.status ?? ""),
+    reason: String(data?.reason ?? data?.gateway_response ?? ""),
+  };
 }
 
 /**
@@ -556,6 +650,7 @@ export async function sendPaystackTransfer(params: { amount: number; recipientCo
   });
   return {
     transferCode: String(data?.transfer_code ?? ""),
+    /** "otp" means Paystack is waiting for the code it sent to the business owner. */
     status: String(data?.status ?? "pending"),
   };
 }
@@ -597,6 +692,21 @@ export type AccountingBooking = {
   /** Null for refunded bookings: nothing is owed on them. */
   state: EarningState | null;
   payout_id: string | null;
+  /** When the renter (or the office for them) confirmed they have the car. */
+  received_at: string | null;
+  release: ReleaseReason | null;
+};
+
+/** One trip waiting for an admin to approve its payment. */
+export type ReadyTrip = {
+  booking_id: string;
+  car_title: string;
+  renter_name: string;
+  start_date: string;
+  end_date: string;
+  amount: number;
+  received_at: string | null;
+  release: ReleaseReason | null;
 };
 
 export type AccountingHost = {
@@ -608,6 +718,8 @@ export type AccountingHost = {
   method_age_hours: number | null;
   ready: number;
   ready_bookings: number;
+  /** The trips behind `ready`, so each can be approved on its own. */
+  ready_trips: ReadyTrip[];
   on_hold: number;
   in_progress: number;
   upcoming: number;
@@ -617,6 +729,19 @@ export type AccountingHost = {
 
 export type AccountingSnapshot = {
   available: boolean;
+  /** False until db/patch_booking_handovers.sql is run: trips then release only when they end. */
+  handovers_available: boolean;
+  /** Paid trips whose pick-up day has come but the renter has not confirmed the car. */
+  awaiting_confirmation: Array<{
+    booking_id: string;
+    car_title: string;
+    renter_name: string;
+    renter_phone: string | null;
+    host_name: string;
+    start_date: string;
+    end_date: string;
+    amount: number;
+  }>;
   totals: {
     collected: number;
     refunded: number;
@@ -679,6 +804,9 @@ export async function getAccountingSnapshot(db: any): Promise<AccountingSnapshot
   for (const row of (disputeRows ?? []) as any[]) {
     if (OPEN_DISPUTE_STATUSES.has(String(row.status ?? "").toLowerCase())) disputed.add(row.booking_id);
   }
+  // Only live trips can still be waiting for a confirmation.
+  const handovers = await getHandovers(db, bookings.filter((booking) => EARNING_BOOKING_STATUSES.includes(booking.status)).map((booking) => booking.id));
+  const awaitingConfirmation: AccountingSnapshot["awaiting_confirmation"] = [];
 
   const personIds = [
     ...new Set([
@@ -711,7 +839,7 @@ export async function getAccountingSnapshot(db: any): Promise<AccountingSnapshot
         phone: personById.get(id)?.phone ?? null,
         method,
         method_age_hours: method ? Math.max(0, (Date.now() - new Date(method.updated_at).getTime()) / 3_600_000) : null,
-        ready: 0, ready_bookings: 0, on_hold: 0, in_progress: 0, upcoming: 0, paid_out: 0, earned: 0,
+        ready: 0, ready_bookings: 0, ready_trips: [], on_hold: 0, in_progress: 0, upcoming: 0, paid_out: 0, earned: 0,
       };
       hosts.set(id, entry);
     }
@@ -728,7 +856,9 @@ export async function getAccountingSnapshot(db: any): Promise<AccountingSnapshot
     const refunded = booking.payment_status === "refunded";
     const counts = !refunded && EARNING_BOOKING_STATUSES.includes(booking.status);
     const item = itemByBooking.get(booking.id);
-    const state = counts ? earningState(booking, item, disputed.has(booking.id)) : null;
+    const handover = handovers.byBooking.get(booking.id) ?? null;
+    const state = counts ? earningState(booking, item, disputed.has(booking.id), handover) : null;
+    const release = counts ? releaseReason(booking, handover) : null;
 
     if (refunded) {
       totals.refunded = round2(totals.refunded + collected);
@@ -753,7 +883,32 @@ export async function getAccountingSnapshot(db: any): Promise<AccountingSnapshot
         const entry = hostEntry(hostId);
         entry.earned = round2(entry.earned + share.net);
         entry[state] = round2(entry[state] + share.net);
-        if (state === "ready") entry.ready_bookings += 1;
+        if (state === "ready") {
+          entry.ready_bookings += 1;
+          entry.ready_trips.push({
+            booking_id: booking.id,
+            car_title: car?.title ?? "Car",
+            renter_name: nameOf(booking.renter_id),
+            start_date: booking.start_date,
+            end_date: booking.end_date,
+            amount: share.net,
+            received_at: handover?.confirmed_at ?? null,
+            release,
+          });
+        }
+      }
+      // Pick-up day has come and nobody has said the renter has the car: the office should call.
+      if (handovers.available && state === "upcoming" && booking.start_date <= todayUtc()) {
+        awaitingConfirmation.push({
+          booking_id: booking.id,
+          car_title: car?.title ?? "Car",
+          renter_name: nameOf(booking.renter_id),
+          renter_phone: personById.get(booking.renter_id)?.phone ?? null,
+          host_name: nameOf(hostId),
+          start_date: booking.start_date,
+          end_date: booking.end_date,
+          amount: share.net,
+        });
       }
     }
     lines.push({
@@ -778,6 +933,8 @@ export async function getAccountingSnapshot(db: any): Promise<AccountingSnapshot
       hayame_owned: hayameOwned,
       state,
       payout_id: item?.payoutId ?? null,
+      received_at: handover?.confirmed_at ?? null,
+      release,
     });
   }
   // Hosts who have set a payout account but have no paid trips yet still show up.
@@ -788,6 +945,8 @@ export async function getAccountingSnapshot(db: any): Promise<AccountingSnapshot
 
   return {
     available,
+    handovers_available: handovers.available,
+    awaiting_confirmation: awaitingConfirmation.sort((a, b) => (a.start_date < b.start_date ? -1 : 1)),
     totals,
     hosts: [...hosts.values()].sort((a, b) => b.ready - a.ready || b.earned - a.earned),
     bookings: lines,
@@ -796,12 +955,13 @@ export async function getAccountingSnapshot(db: any): Promise<AccountingSnapshot
 }
 
 export type PayHostResult =
-  | { ok: true; payoutId: string; amount: number; bookings: number; reference: string; status: "paid" | "processing" }
+  | { ok: true; payoutId: string; amount: number; bookings: number; reference: string; status: "paid" | "processing"; needsCode: boolean }
   | { ok: false; reason: string };
 
 /**
- * Pays a host everything that is ready. The amount is worked out here, on the
- * server, from the bookings themselves: the admin never types an amount.
+ * Approves and pays a host: everything that is ready, or only the trips named
+ * in `bookingIds`. The amount is worked out here, on the server, from the
+ * bookings themselves: the admin never types an amount.
  *
  *   channel "manual":   the admin has already sent the money from the bank and
  *                       gives the bank's reference; the payout is recorded as paid.
@@ -819,6 +979,8 @@ export async function payHost(
     actor: { email: string; name: string };
     /** The total the admin saw on screen; if it has changed since, nothing is paid. */
     expectedAmount: number;
+    /** Pay only these trips. Leave out to pay everything that is ready. */
+    bookingIds?: string[];
   },
 ): Promise<PayHostResult> {
   if ((await hayameFleetHostIds(db, [params.hostId])).has(params.hostId)) {
@@ -829,9 +991,12 @@ export async function payHost(
   if (!method.row) return { ok: false, reason: "This host has not said where they want to be paid." };
 
   const ledger = await getHostLedger(db, params.hostId);
-  const ready = ledger.lines.filter((line) => line.state === "ready" && line.amount > 0);
+  const only = params.bookingIds?.length ? new Set(params.bookingIds) : null;
+  const ready = ledger.lines.filter((line) => line.state === "ready" && line.amount > 0 && (!only || only.has(line.booking_id)));
   const amount = round2(ready.reduce((sum, line) => sum + line.amount, 0));
-  if (ready.length === 0 || amount <= 0) return { ok: false, reason: "Nothing is ready to pay for this host." };
+  if (ready.length === 0 || amount <= 0) {
+    return { ok: false, reason: only ? "That trip is not waiting for approval any more. Reload the page." : "Nothing is ready to pay for this host." };
+  }
   if (Math.abs(amount - round2(params.expectedAmount)) > 0.005) {
     return { ok: false, reason: "The amount owed changed while this page was open. Check the new amount and try again." };
   }
@@ -839,9 +1004,19 @@ export async function payHost(
   if (params.channel === "manual" && !String(params.externalReference ?? "").trim()) {
     return { ok: false, reason: "Enter the bank or mobile money reference for the payment you made." };
   }
+  let transferFee = round2(Math.max(Number(params.transferFee ?? 0), 0));
   if (params.channel === "paystack") {
     if (!paystackTransfersEnabled()) return { ok: false, reason: "Paystack transfers are switched off." };
-    if (amount < 10) return { ok: false, reason: "Paystack cannot send less than GH₵10." };
+    if (amount < PAYSTACK_MIN_TRANSFER) return { ok: false, reason: `Paystack cannot send less than GH₵${PAYSTACK_MIN_TRANSFER}.` };
+    transferFee = PAYSTACK_TRANSFER_FEE[method.row.method] ?? 0;
+    // Checked before anything is written, so a short balance costs nothing and says why.
+    const balance = await paystackBalanceCedis();
+    if (balance !== null && balance < amount + transferFee) {
+      return {
+        ok: false,
+        reason: `The Paystack balance is GH₵${balance.toFixed(2)}, and this payment needs GH₵${(amount + transferFee).toFixed(2)} with Paystack's charge. Top up the balance in Paystack, or pay from the bank and record it here.`,
+      };
+    }
   }
 
   const reference = newPayoutReference();
@@ -851,7 +1026,7 @@ export async function payHost(
   const { data: payoutId, error } = await db.rpc("record_host_payout", {
     p_host_id: params.hostId,
     p_amount: amount,
-    p_transfer_fee: round2(Math.max(Number(params.transferFee ?? 0), 0)),
+    p_transfer_fee: transferFee,
     p_channel: params.channel,
     p_status: status,
     p_reference: reference,
@@ -872,18 +1047,27 @@ export async function payHost(
     throw error;
   }
 
+  let needsCode = false;
   if (params.channel === "paystack") {
     try {
       const recipient = await ensureTransferRecipient(db, method.row);
       const transfer = await sendPaystackTransfer({ amount, recipientCode: recipient, reference, reason: `Hayame earnings, ${ready.length} trip${ready.length === 1 ? "" : "s"}` });
-      await db.from(PAYOUTS_TABLE).update({ paystack_transfer_code: transfer.transferCode || null, updated_at: new Date().toISOString() }).eq("id", payoutId);
+      needsCode = transfer.status === "otp";
+      await db
+        .from(PAYOUTS_TABLE)
+        .update({
+          paystack_transfer_code: transfer.transferCode || null,
+          failure_reason: needsCode ? AWAITING_PAYSTACK_CODE : null,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", payoutId);
     } catch (failure: any) {
       // The transfer did not start: release the bookings and keep the record of the attempt.
       await closePayout(db, String(payoutId), "failed", String(failure?.message ?? "Paystack refused the transfer").slice(0, 300));
       return { ok: false, reason: `Paystack did not send the money: ${String(failure?.message ?? "unknown error")}` };
     }
   }
-  return { ok: true, payoutId: String(payoutId), amount, bookings: ready.length, reference, status };
+  return { ok: true, payoutId: String(payoutId), amount, bookings: ready.length, reference, status, needsCode };
 }
 
 /**

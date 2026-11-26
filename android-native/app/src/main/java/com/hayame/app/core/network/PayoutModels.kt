@@ -43,7 +43,11 @@ data class PayoutMethod(
     val updatedAt: String? = null,
 )
 
-/** Amounts are Ghana cedis and may carry pesewas. */
+/**
+ * Amounts are Ghana cedis and may carry pesewas. [upcoming] is money Hayame holds until the
+ * renter confirms they have the car ("Held until pick-up"); [ready] is confirmed and waiting
+ * for Hayame's approval ("Being approved").
+ */
 data class PayoutTotals(
     val earned: Double = 0.0,
     val paidOut: Double = 0.0,
@@ -55,7 +59,11 @@ data class PayoutTotals(
     val waiting: Double get() = ready + inProgress + onHold
 }
 
-/** One trip's share of the host's money. [state]: paid_out, in_progress, ready, on_hold or upcoming. */
+/**
+ * One trip's share of the host's money. [state]: paid_out, in_progress, ready (the renter has
+ * the car and Hayame is approving the payout), on_hold or upcoming (held until the renter
+ * confirms they have the car).
+ */
 data class PayoutLine(
     val bookingId: String,
     val carId: String? = null,

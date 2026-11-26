@@ -60,6 +60,12 @@ struct TripsScreen: View {
         return upcoming.filter { $0.id != nextTrip.id }
     }
 
+    /// Trips that have started where the renter has not yet said they have the car.
+    private var awaitingCarConfirmation: [Booking] {
+        guard appState.isAuthenticated else { return [] }
+        return visibleBookings.filter(\.canConfirmCarReceived)
+    }
+
     private var isLoading: Bool {
         if case .loading = appState.bookingsLoadState { return true }
         return false
@@ -96,6 +102,11 @@ struct TripsScreen: View {
                         }
                         .id(resumable.id)
                         .transition(.move(edge: .top).combined(with: .opacity))
+                    }
+
+                    ForEach(awaitingCarConfirmation) { booking in
+                        CarReceivedConfirmCard(booking: booking)
+                            .transition(.move(edge: .top).combined(with: .opacity))
                     }
 
                     if !appState.isAuthenticated {
@@ -147,6 +158,7 @@ struct TripsScreen: View {
                 .padding(16)
                 .animation(HayameMotion.settle, value: appState.resumableCheckout)
                 .animation(HayameMotion.settle, value: appState.paymentFlowNotice)
+                .animation(HayameMotion.settle, value: awaitingCarConfirmation.map(\.id))
             }
             .background(HayameTheme.pageBackground)
             .toolbar(.hidden, for: .navigationBar)
@@ -614,6 +626,8 @@ private struct NextTripHeroCard: View {
                 // The gradient above already carries the countdown and start date.
                 TripJourneyTimeline(booking: booking, showsCaption: false)
 
+                CarReceivedLine(booking: booking)
+
                 if showDetails {
                     TripDetailsGrid(booking: booking)
                         .transition(.opacity.combined(with: .move(edge: .top)))
@@ -872,6 +886,8 @@ private struct TripCard: View {
                 }
             }
 
+            CarReceivedLine(booking: booking)
+
             if showDetails {
                 TripDetailsGrid(booking: booking)
                     .transition(.opacity.combined(with: .move(edge: .top)))
@@ -912,6 +928,112 @@ private struct TripCard: View {
         )
         .shadow(color: isHighlighted ? HayameTheme.brandBlue.opacity(0.2) : HayameTheme.cardShadow, radius: isHighlighted ? 14 : 10, x: 0, y: 5)
         .animation(HayameMotion.settle, value: isHighlighted)
+    }
+}
+
+// MARK: - Pick-up confirmation
+
+/// Asks the renter, from pick-up day, to confirm they have the car. Hayame holds
+/// the payment until they do; the host is paid after it.
+struct CarReceivedConfirmCard: View {
+    @EnvironmentObject private var appState: AppState
+    @Environment(\.colorScheme) private var colorScheme
+
+    let booking: Booking
+
+    @State private var showConfirm = false
+    @State private var isSaving = false
+    @State private var errorText: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .top, spacing: 12) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(colorScheme == .dark ? HayameTheme.brandBlue.opacity(0.16) : HayameTheme.brandBlue)
+                    Image(systemName: "key.fill")
+                        .font(.hayame(size: 15, weight: .bold))
+                        .foregroundStyle(colorScheme == .dark ? HayameTheme.brandBlue : .white)
+                }
+                .frame(width: 36, height: 36)
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Do you have the \(booking.carTitle)?")
+                        .font(.hayame(size: 16, weight: .bold))
+                        .foregroundStyle(HayameTheme.brandNavy)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text("Hayame is holding your payment. Once the host has handed you the keys and you are happy with the car, confirm it here.")
+                        .font(.hayame(size: 13, weight: .medium))
+                        .foregroundStyle(HayameTheme.mutedText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+            }
+
+            if let errorText {
+                Text(errorText)
+                    .font(.hayame(size: 12, weight: .semibold))
+                    .foregroundStyle(HayameTheme.danger)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Button {
+                HayameHaptics.select()
+                showConfirm = true
+            } label: {
+                HStack(spacing: 8) {
+                    if isSaving {
+                        ProgressView().tint(.white)
+                    }
+                    Text(isSaving ? "Saving" : "I have the car")
+                }
+            }
+            .buttonStyle(SolidPillButtonStyle())
+            .disabled(isSaving)
+        }
+        .padding(16)
+        .background(HayameTheme.cardBackground)
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .strokeBorder(HayameTheme.brandBlue.opacity(0.45), lineWidth: 1.5)
+        )
+        .shadow(color: HayameTheme.cardShadow, radius: 10, x: 0, y: 5)
+        .alert("Confirm you have the car", isPresented: $showConfirm) {
+            Button("Not yet", role: .cancel) {}
+            Button("Yes, I have the car") {
+                Task { await confirm() }
+            }
+        } message: {
+            Text("Hayame holds your payment until you confirm. The host is paid after this. If something is wrong with the car, do not confirm: open a dispute or contact support instead.")
+        }
+    }
+
+    private func confirm() async {
+        isSaving = true
+        errorText = nil
+        let failure = await appState.confirmCarReceived(booking)
+        isSaving = false
+        if let failure {
+            errorText = failure
+            HayameHaptics.warning()
+        } else {
+            HayameHaptics.success()
+        }
+    }
+}
+
+/// One quiet line on a trip once the renter has confirmed they have the car.
+private struct CarReceivedLine: View {
+    let booking: Booking
+
+    var body: some View {
+        if let receivedAt = booking.carReceivedAt {
+            Label("Car confirmed as received on \(receivedAt.hayameDateLabel()).", systemImage: "checkmark.circle.fill")
+                .font(.hayame(size: 12, weight: .semibold))
+                .foregroundStyle(HayameTheme.success)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 }
 

@@ -4,6 +4,7 @@ import com.hayame.app.core.network.BookingDecisionRequest
 import com.hayame.app.core.network.BookingHoldRequest
 import com.hayame.app.core.network.BookingHoldResponse
 import com.hayame.app.core.network.BookingsEnvelope
+import com.hayame.app.core.network.CarReceivedEnvelope
 import com.hayame.app.core.network.CheckoutAbandonDto
 import com.hayame.app.core.network.CheckoutBookingIdRequest
 import com.hayame.app.core.network.CheckoutResumeDto
@@ -160,6 +161,11 @@ class BookingRepository(
                 body = BookingDecisionRequest(action = "reject", reason = reason),
             )
         }
+    }
+
+    /** The renter confirms they have the car, which lets Hayame approve the host's payout. */
+    suspend fun confirmCarReceived(bookingId: String): CarReceivedEnvelope {
+        return authedCall { auth -> api.confirmCarReceived(bookingId = bookingId, auth = auth) }
     }
 
     suspend fun getDisputes(): DisputesEnvelope {

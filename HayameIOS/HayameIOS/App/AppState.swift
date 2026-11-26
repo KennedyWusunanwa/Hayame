@@ -1711,6 +1711,27 @@ final class AppState: ObservableObject {
         }
     }
 
+    /// The renter confirms they have received the car, which lets Hayame release
+    /// the host's payout. Returns nil on success, or the message to show.
+    func confirmCarReceived(_ booking: Booking) async -> String? {
+        guard authToken != nil else { return "Log in to confirm your trip." }
+        do {
+            try await withAuthenticatedToken { token in
+                try await api.confirmCarReceived(baseURL: apiBaseURL, token: token, bookingID: booking.id)
+            }
+            // Shown at once; the refresh below brings the server's own timestamp.
+            if let index = renterBookings.firstIndex(where: { $0.id == booking.id }) {
+                renterBookings[index].carReceivedAt = Date()
+                renterBookings[index].awaitingCarReceived = false
+                renterBookings[index].canConfirmCarReceived = false
+            }
+            await syncBookings()
+            return nil
+        } catch {
+            return errorMessage(error, fallback: "Couldn't save your confirmation. Please try again.")
+        }
+    }
+
     func beginBookingPayment(
         for car: Car,
         tripMode: BookingTripMode?,
@@ -4263,7 +4284,10 @@ final class AppState: ObservableObject {
             depositAmount: max(dto.deposit_amount?.intValue ?? 0, 0),
             paymentReference: dto.payment_reference,
             rejectionReason: dto.rejection_reason,
-            createdAt: parseDate(dto.created_at)
+            createdAt: parseDate(dto.created_at),
+            carReceivedAt: (dto.car_received_at?.isEmpty == false) ? parseDate(dto.car_received_at) : nil,
+            awaitingCarReceived: dto.awaiting_car_received ?? false,
+            canConfirmCarReceived: dto.can_confirm_car_received ?? false
         )
     }
 

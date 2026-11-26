@@ -773,6 +773,10 @@ struct BookingDTO: Decodable {
     let conversation_id: String?
     let cars: BookingCarDTO?
     let renter: BookingRenterDTO?
+    // Pick-up confirmation. Absent on older servers and on the direct database fallback.
+    let car_received_at: String?
+    let awaiting_car_received: Bool?
+    let can_confirm_car_received: Bool?
 }
 
 struct BookingCarDTO: Decodable {
@@ -1714,6 +1718,18 @@ struct APIClient {
             path: "/api/bookings/\(bookingID)",
             method: .PATCH,
             body: Payload(action: approve ? "approve" : "reject"),
+            baseURL: baseURL,
+            token: token
+        ) as EmptyResponse
+    }
+
+    /// The renter confirms they have the car. Hayame holds the payment until this.
+    func confirmCarReceived(baseURL: String, token: String, bookingID: String) async throws {
+        struct Payload: Encodable {}
+        _ = try await request(
+            path: "/api/bookings/\(bookingID)/handover",
+            method: .POST,
+            body: Payload(),
             baseURL: baseURL,
             token: token
         ) as EmptyResponse

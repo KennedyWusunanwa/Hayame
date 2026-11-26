@@ -508,6 +508,12 @@ struct Booking: Identifiable, Hashable {
     var paymentReference: String? = nil
     var rejectionReason: String? = nil
     var createdAt: Date
+    /// When the renter confirmed they have the car. The host is paid after this.
+    var carReceivedAt: Date? = nil
+    /// Pick-up day has come and nobody has confirmed the car yet.
+    var awaitingCarReceived: Bool = false
+    /// True on the renter's own booking from pick-up day until they confirm.
+    var canConfirmCarReceived: Bool = false
 }
 
 extension Booking {
