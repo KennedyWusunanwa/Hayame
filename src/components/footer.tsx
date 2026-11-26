@@ -54,6 +54,7 @@ const LEGAL_LINKS: FooterLink[] = [
   { href: "/terms", label: "Terms of service" },
   { href: "/privacy", label: "Privacy policy" },
   { href: "/protection", label: "Protection policy" },
+  { href: "/security", label: "Security checks" },
   { href: "/cancellation", label: "Cancellation policy" },
   { href: "/contact", label: "Get support" },
 ];
