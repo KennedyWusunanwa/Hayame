@@ -477,11 +477,11 @@ export default async function AccountingPage({ searchParams }: { searchParams: P
         <AdminNotice
           tone="error"
           title="The Paystack balance cannot cover the payouts waiting for approval"
-          description={`${cedis(totals.host_ready)} is waiting to be approved and the Paystack balance is ${cedis(balance)}. Top up the balance in the Paystack dashboard, or pay from the bank and record it here.`}
+          description={`${cedis(totals.host_ready)} is waiting to be approved and the Paystack balance is ${cedis(balance)}. Top up the balance from the bank (Paystack dashboard, Home, Topup), then approve. Or pay from the bank and record it here.`}
         />
       ) : null}
 
-      <Panel title="Where the money is held" description="Renters pay through Paystack. A payout approved here is sent from the Paystack balance, so the money has to be there: ask Paystack to keep payments in the balance (manual payouts) instead of sending them to the bank each working day, or top the balance up.">
+      <Panel title="Where the money is held" description="Renters pay through Paystack, and Paystack pays it into Hayame's bank account on the next working day, less its charge. Hayame holds it there until a payout is approved. To send an approved payout through Paystack, top up the Paystack balance first (Paystack dashboard, Home, Topup: no charge). Otherwise pay from the bank and record it here.">
         <div className="grid gap-3 text-sm sm:grid-cols-3">
           <p><span className="block text-xs font-semibold uppercase tracking-wide text-gray-500">Last paid into the bank</span>{lastSettlement ? `${cedis(Number(lastSettlement.amount ?? 0) / 100)} on ${day(lastSettlement.date)}` : "Nothing yet"}</p>
           <p><span className="block text-xs font-semibold uppercase tracking-wide text-gray-500">Still with Paystack</span>{balance === null ? "Not available" : cedis(balance)}</p>

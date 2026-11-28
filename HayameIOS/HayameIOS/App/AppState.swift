@@ -518,6 +518,18 @@ final class AppState: ObservableObject {
                 createdAt: Calendar.current.date(byAdding: .day, value: index == 0 ? -2 : -20, to: .now) ?? .now
             )
             value.deliveryAddress = index == 0 ? "22 Airport Bypass, Accra" : ""
+            // `-HAYAME_SHOW_CAR_RECEIVED` puts the first trip on its pick-up day, waiting for
+            // the renter to confirm they have the car; `-HAYAME_CAR_RECEIVED_DONE` shows it confirmed.
+            let args = ProcessInfo.processInfo.arguments
+            if index == 0, args.contains("-HAYAME_SHOW_CAR_RECEIVED") || args.contains("-HAYAME_CAR_RECEIVED_DONE") {
+                value.startDate = Calendar.current.date(byAdding: .hour, value: -2, to: .now) ?? .now
+                if args.contains("-HAYAME_CAR_RECEIVED_DONE") {
+                    value.carReceivedAt = .now
+                } else {
+                    value.awaitingCarReceived = true
+                    value.canConfirmCarReceived = true
+                }
+            }
             return value
         }
     }
