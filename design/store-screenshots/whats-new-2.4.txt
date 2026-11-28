@@ -1,0 +1,14 @@
+Hayame 2.4: What's New (paste into App Store Connect > What's New in This Version)
+
+Your payment is protected
+- Hayame now holds your payment until you have the car.
+- On pick-up day, open Trips and tap "I have the car" once the host has handed you the keys and you are happy with the car.
+- Something not right? Do not confirm. Open a dispute from the trip and we will step in.
+
+Hosting
+- You are paid once your renter confirms they have the car and Hayame approves your payout. No more waiting for the trip to end.
+- Each booking shows whether the renter has confirmed yet.
+- Earnings shows what is held until pick-up and what is being approved.
+
+Also
+- Fixes and speed improvements.
