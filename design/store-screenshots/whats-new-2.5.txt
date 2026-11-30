@@ -7,10 +7,15 @@ See your trip at a glance
 - Dates are written out, like "Thu, 26 Nov", so there is no working out which day it is.
 - Prefer a quieter Home? Switch it off in Settings.
 
+iPhone Duo
+- Open your iPhone Duo and a car's photos and details fill one side while dates, price and Book now sit on the other.
+- The big screen gets its own side navigation, and everything works on the front screen too.
+
 Hosting
 - A new Ongoing tab in Bookings shows the cars that are out now. It opens first whenever a car is out.
 
 Fixes
+- Cars near you now always appear on Home, even if your location takes a while or is switched off.
 - Swiping through a car's photos is smooth and always lands on a whole photo. Photos still loading show the Hayame logo instead of a blank space.
 - Profile photos now upload reliably, even after the app has been open for a long time.
 - Fixed a case where the app could sign you out after saving your profile.
