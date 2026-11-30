@@ -63,7 +63,24 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import android.content.Context
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.IntSize
 import coil.compose.AsyncImage
+import coil.compose.AsyncImagePainter
+import coil.imageLoader
+import coil.request.ImageRequest
+import coil.size.Precision
+import coil.size.Scale
+import com.hayame.app.R
 import com.hayame.app.core.network.CarDto
 import com.hayame.app.ui.theme.LocalHayameColors
 
@@ -338,4 +355,135 @@ fun HayameRefreshBox(
         },
         content = content,
     )
+}
+
+// MARK: Gallery photos ----------------------------------------------------------------------------
+
+private const val GALLERY_PHOTO_FADE_MILLIS = 200
+
+@Volatile
+private var hayameLogoMask: ImageBitmap? = null
+
+/**
+ * The Hayame logo as a tintable shape, for photo placeholders and watermarks. Decoded once
+ * at half size and kept: decoding the full artwork again each time a gallery page is
+ * composed would stutter the swipe.
+ */
+@Composable
+fun rememberHayameLogoMask(): ImageBitmap {
+    val resources = LocalContext.current.resources
+    return remember {
+        hayameLogoMask ?: BitmapFactory
+            .decodeResource(resources, R.drawable.splash_wordmark, BitmapFactory.Options().apply { inSampleSize = 2 })
+            .asImageBitmap()
+            .also { hayameLogoMask = it }
+    }
+}
+
+/**
+ * What a gallery photo shows until it is ready: the Hayame logo, faint and centred, with a
+ * small loading wheel under it. With [loading] off (the photo failed) only the logo stays.
+ * [showLogo] off keeps just the wheel, for a screen that already draws the logo itself.
+ */
+@Composable
+fun HayamePhotoPlaceholder(
+    loading: Boolean,
+    modifier: Modifier = Modifier,
+    background: Color = LocalHayameColors.current.brandLight,
+    logoTint: Color = LocalHayameColors.current.brandBlue,
+    showLogo: Boolean = true,
+    logoWidth: Dp = 140.dp,
+) {
+    val logo = rememberHayameLogoMask()
+    val logoHeight = logoWidth * (logo.height.toFloat() / logo.width.toFloat())
+    Box(modifier = modifier.fillMaxSize().background(background)) {
+        if (showLogo) {
+            Image(
+                bitmap = logo,
+                contentDescription = null,
+                modifier = Modifier.align(Alignment.Center).width(logoWidth).height(logoHeight),
+                alpha = 0.18f,
+                colorFilter = ColorFilter.tint(logoTint),
+            )
+        }
+        if (loading) {
+            CircularProgressIndicator(
+                color = LocalHayameColors.current.brandBlue,
+                strokeWidth = 2.dp,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .offset(y = logoHeight / 2 + 26.dp)
+                    .size(22.dp),
+            )
+        }
+    }
+}
+
+/**
+ * One request shape for a gallery photo, used by the page that draws it and by the preloader,
+ * so a preloaded photo is found in memory. Decoded no larger than [sizePx], the space it fills.
+ */
+private fun galleryPhotoRequest(context: Context, url: String, sizePx: IntSize, crop: Boolean): ImageRequest =
+    ImageRequest.Builder(context)
+        .data(url)
+        .size(sizePx.width.coerceAtLeast(1), sizePx.height.coerceAtLeast(1))
+        .scale(if (crop) Scale.FILL else Scale.FIT)
+        .precision(Precision.INEXACT)
+        .crossfade(GALLERY_PHOTO_FADE_MILLIS)
+        .build()
+
+/**
+ * One page of a photo gallery. It always fills the space it is given, so the pager never
+ * re-lays out when a photo arrives mid-swipe: the placeholder sits underneath and the photo
+ * fades in over it.
+ */
+@Composable
+fun GalleryPhoto(
+    url: String,
+    sizePx: IntSize,
+    crop: Boolean,
+    modifier: Modifier = Modifier,
+    background: Color = LocalHayameColors.current.brandLight,
+    logoTint: Color = LocalHayameColors.current.brandBlue,
+    showLogo: Boolean = true,
+    logoWidth: Dp = 140.dp,
+) {
+    val context = LocalContext.current
+    val request = remember(context, url, sizePx, crop) { galleryPhotoRequest(context, url, sizePx, crop) }
+    // The wheel turns until the photo is ready or has failed, never after.
+    var loading by remember(url) { mutableStateOf(true) }
+    Box(modifier = modifier) {
+        HayamePhotoPlaceholder(
+            loading = loading,
+            background = background,
+            logoTint = logoTint,
+            showLogo = showLogo,
+            logoWidth = logoWidth,
+        )
+        AsyncImage(
+            model = request,
+            contentDescription = null,
+            modifier = Modifier.fillMaxSize(),
+            contentScale = if (crop) ContentScale.Crop else ContentScale.Fit,
+            onState = { state ->
+                loading = state !is AsyncImagePainter.State.Success && state !is AsyncImagePainter.State.Error
+            },
+        )
+    }
+}
+
+/**
+ * Fetches the photo two pages ahead of the one the pager rests on, so it is ready before the
+ * swipe reaches it. The direct neighbours are loaded by the pager itself, which keeps one
+ * page composed on each side.
+ */
+@Composable
+fun GalleryPreloadEffect(pagerState: PagerState, urls: List<String>, sizePx: IntSize, crop: Boolean) {
+    val context = LocalContext.current
+    LaunchedEffect(pagerState, urls, sizePx, crop) {
+        snapshotFlow { pagerState.settledPage }.collect { page ->
+            val url = urls.getOrNull(page + 2)?.takeIf { it.isNotBlank() } ?: return@collect
+            context.imageLoader.enqueue(galleryPhotoRequest(context, url, sizePx, crop))
+        }
+    }
 }

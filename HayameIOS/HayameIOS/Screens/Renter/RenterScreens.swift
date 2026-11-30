@@ -2892,33 +2892,9 @@ struct CarImageGalleryFullScreen: View {
         ZStack(alignment: .topTrailing) {
             Color.black.ignoresSafeArea()
 
-            TabView(selection: $selectedIndex) {
-                ForEach(Array(safeImages.enumerated()), id: \.offset) { idx, urlString in
-                    ZStack {
-                        Color.black
-
-                        if let url = RemoteImageURLResolver.resolve(urlString) {
-                            CachedRemoteImage(
-                                url: url,
-                                targetSize: CGSize(width: 1206, height: 874),
-                                fitMode: .fit
-                            ) {
-                                ProgressView().tint(.white)
-                            } failure: {
-                                Image(systemName: "photo")
-                                    .font(.hayame(size: 42, weight: .bold))
-                                    .foregroundStyle(.white.opacity(0.7))
-                            }
-                        } else {
-                            Image(systemName: "photo")
-                                .font(.hayame(size: 42, weight: .bold))
-                                .foregroundStyle(.white.opacity(0.7))
-                        }
-                    }
-                    .tag(idx)
-                }
-            }
-            .tabViewStyle(.page(indexDisplayMode: .always))
+            // The same pager as the car page: always settles on a whole photo.
+            CarPhotoPager(images: safeImages, index: $selectedIndex, fit: true, onDark: true)
+                .ignoresSafeArea()
 
             // Brand watermark — white Hayame logo, centered over the image at low opacity.
             Image("hayame_logo_white")
