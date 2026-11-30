@@ -641,6 +641,17 @@ struct SettingsScreen: View {
                     .id("appearance")
                     .hayameAppear(index: 1)
 
+                    HayameGroupCard(title: "Home") {
+                        HayameToggleRow(
+                            icon: "chart.bar.fill",
+                            tint: HayameTheme.brandBlue,
+                            title: "Trip progress on Home",
+                            subtitle: "Show your current trips above search",
+                            isOn: $appState.showTripProgress
+                        )
+                    }
+                    .hayameAppear(index: 2)
+
                     HayameGroupCard(title: "Tips") {
                         HayameToggleRow(
                             icon: "sparkles",

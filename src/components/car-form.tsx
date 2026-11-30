@@ -669,6 +669,10 @@ export function CarForm({
             disabled={!watch("region")}
           >
             <option value="">Select city</option>
+            {/* A place saved before the list changed still shows as chosen. */}
+            {watch("city") && !(citiesByRegion[watch("region") ?? ""] ?? []).includes(watch("city") ?? "") ? (
+              <option value={watch("city")}>{watch("city")}</option>
+            ) : null}
             {(citiesByRegion[watch("region") ?? ""] ?? []).map((city) => (
               <option key={city} value={city}>
                 {city}

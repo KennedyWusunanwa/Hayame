@@ -270,7 +270,6 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.text.Normalizer
 import java.time.LocalDate
-import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
 import java.time.temporal.ChronoUnit
 import java.util.Locale
@@ -295,6 +294,7 @@ import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.TrendingUp
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.produceState
 import java.text.NumberFormat
 
 // MARK: Host management --------------------------------------------------------------------------
@@ -305,10 +305,7 @@ import java.text.NumberFormat
 
 private fun hostCurrency(amount: Int): String = "GH₵" + NumberFormat.getIntegerInstance(Locale.US).format(amount)
 
-private fun hostDateLabel(raw: String?): String {
-    val date = runCatching { LocalDate.parse(raw.orEmpty().take(10)) }.getOrNull() ?: return raw.orEmpty().take(10).ifBlank { "-" }
-    return date.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))
-}
+private fun hostDateLabel(raw: String?): String = tripDateInWords(raw)
 
 private fun hostNights(start: String?, end: String?): Int {
     val s = runCatching { LocalDate.parse(start.orEmpty().take(10)) }.getOrNull() ?: return 1
@@ -486,7 +483,7 @@ private fun HostStatTileFlat(
     }
 }
 
-/** Two- or three-way switch whose flat pill slides between segments. */
+/** Two- to four-way switch whose flat pill slides between segments. */
 @Composable
 private fun HostSegmentedControl(
     segments: List<Pair<String, Int>>,
@@ -525,17 +522,36 @@ private fun HostSegmentedControl(
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = if (active) Color.White else colors.brandNavy)
+                    // Four segments share the width: smaller label, tighter count (tighter
+                    // still on a narrow phone), and a label that shortens before it wraps or
+                    // pushes its count out.
+                    val compact = segments.size > 3
+                    val tight = compact && segmentWidth < 84.dp
+                    Text(
+                        label,
+                        style = when {
+                            tight -> MaterialTheme.typography.labelLarge.copy(fontSize = 11.sp)
+                            compact -> MaterialTheme.typography.labelLarge
+                            else -> MaterialTheme.typography.bodyMedium
+                        },
+                        fontWeight = FontWeight.Bold,
+                        color = if (active) Color.White else colors.brandNavy,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
                     if (count > 0) {
-                        Spacer(modifier = Modifier.width(6.dp))
+                        Spacer(modifier = Modifier.width(if (tight) 3.dp else if (compact) 4.dp else 6.dp))
                         Text(
                             "$count",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = if (active) Color.White else colors.brandNavy,
+                            maxLines = 1,
                             modifier = Modifier
                                 .background(if (active) Color.White.copy(alpha = 0.22f) else colors.subtleFill, CircleShape)
-                                .padding(horizontal = 7.dp, vertical = 2.dp),
+                                .padding(horizontal = if (tight) 4.dp else if (compact) 5.dp else 7.dp, vertical = 2.dp),
                         )
                     }
                 }
@@ -856,7 +872,9 @@ private fun HostListingRow(
 
 // MARK: Bookings -----------------------------------------------------------------------------------
 
-private enum class HostBookingSegment(val label: String) { Requests("Requests"), Upcoming("Upcoming"), Past("Past") }
+// Ongoing comes first: cars that are out right now (see isTripOutNow). The segment index on
+// screen is the ordinal here.
+private enum class HostBookingSegment(val label: String) { Ongoing("Ongoing"), Requests("Requests"), Upcoming("Upcoming"), Past("Past") }
 
 private fun hostSegmentFor(booking: BookingDto, today: LocalDate): HostBookingSegment {
     val status = booking.status.orEmpty().trim().lowercase()
@@ -865,6 +883,7 @@ private fun hostSegmentFor(booking: BookingDto, today: LocalDate): HostBookingSe
         status == "awaiting_host" -> HostBookingSegment.Requests
         status == "completed" || status == "cancelled" || status == "rejected" || status == "refunded" -> HostBookingSegment.Past
         end != null && end.isBefore(today) -> HostBookingSegment.Past
+        isTripOutNow(booking) -> HostBookingSegment.Ongoing
         else -> HostBookingSegment.Upcoming
     }
 }
@@ -885,12 +904,31 @@ fun HostBookingsScreen(
     val bookingsState by viewModel.bookingsState.collectAsState()
     val me by viewModel.me.collectAsState()
     val pendingBookingFocus by viewModel.pendingBookingFocus.collectAsState()
+    val pendingOngoing by viewModel.pendingHostOngoingBookings.collectAsState()
     val currentUserId = me?.user?.id.orEmpty()
     val listState = rememberLazyListState()
     val colors = LocalHayameColors.current
-    var segment by rememberSaveable { mutableIntStateOf(0) }
+    // Opens on Ongoing when a car is out, on Requests as before when none is. Bookings are
+    // usually loaded already; when they are still on their way the choice is made below.
+    var segment by rememberSaveable {
+        val carOut = (viewModel.bookingsState.value as? UiState.Success<List<BookingDto>>)?.data.orEmpty().any {
+            isHostBooking(it, viewModel.me.value?.user?.id.orEmpty()) &&
+                hostSegmentFor(it, LocalDate.now()) == HostBookingSegment.Ongoing
+        }
+        mutableIntStateOf(if (carOut) HostBookingSegment.Ongoing.ordinal else HostBookingSegment.Requests.ordinal)
+    }
+    var openingSegmentSettled by rememberSaveable {
+        mutableStateOf(viewModel.bookingsState.value.let { it is UiState.Success || it is UiState.Empty })
+    }
     var rejectTarget by remember { mutableStateOf<BookingDto?>(null) }
     var highlightedId by remember { mutableStateOf<String?>(null) }
+    // Time left on the Ongoing cards moves on while the screen stays open.
+    val nowMillis by produceState(System.currentTimeMillis()) {
+        while (true) {
+            delay(60_000L)
+            value = System.currentTimeMillis()
+        }
+    }
 
     LaunchedEffect(Unit) { viewModel.loadBookings() }
 
@@ -899,27 +937,47 @@ fun HostBookingsScreen(
         ?.data
         .orEmpty()
         .filter { isHostBooking(it, currentUserId) }
+    val ongoing = hostBookings.filter { hostSegmentFor(it, today) == HostBookingSegment.Ongoing }
+        .sortedBy { it.end_date.orEmpty() }
     val requests = hostBookings.filter { hostSegmentFor(it, today) == HostBookingSegment.Requests }
     val upcoming = hostBookings.filter { hostSegmentFor(it, today) == HostBookingSegment.Upcoming }
         .sortedBy { it.start_date.orEmpty() }
     val past = hostBookings.filter { hostSegmentFor(it, today) == HostBookingSegment.Past }
         .sortedByDescending { it.created_at.orEmpty() }
-    val shown = when (segment) { 0 -> requests; 1 -> upcoming; else -> past }
+    val shown = when (segment) { 0 -> ongoing; 1 -> requests; 2 -> upcoming; else -> past }
     val isLoading = bookingsState is UiState.Loading || bookingsState is UiState.Idle
     val subtitle = when {
         isLoading -> "Loading your bookings..."
         hostBookings.isEmpty() -> "Requests show up here when guests book your cars."
         requests.isNotEmpty() -> "${requests.size} request${if (requests.size == 1) "" else "s"} waiting for you"
+        ongoing.isNotEmpty() -> "${ongoing.size} out now • ${upcoming.size} upcoming • ${past.size} past"
         else -> "${upcoming.size} upcoming • ${past.size} past"
+    }
+
+    // With a car out, the screen opens on Ongoing. Decided once, when bookings are in, and
+    // never over a segment the host picked or a booking the app was asked to show.
+    LaunchedEffect(isLoading, ongoing.isNotEmpty(), pendingBookingFocus) {
+        if (openingSegmentSettled || isLoading || bookingsState is UiState.Error) return@LaunchedEffect
+        openingSegmentSettled = true
+        if (pendingBookingFocus == null && ongoing.isNotEmpty()) segment = HostBookingSegment.Ongoing.ordinal
+    }
+
+    // The Home "cars out now" card asked for Ongoing.
+    LaunchedEffect(pendingOngoing) {
+        if (!pendingOngoing) return@LaunchedEffect
+        openingSegmentSettled = true
+        segment = HostBookingSegment.Ongoing.ordinal
+        viewModel.consumePendingHostOngoingBookings()
     }
 
     LaunchedEffect(pendingBookingFocus, hostBookings) {
         val bookingId = pendingBookingFocus ?: return@LaunchedEffect
         val booking = hostBookings.firstOrNull { it.id == bookingId } ?: return@LaunchedEffect
+        openingSegmentSettled = true
         segment = hostSegmentFor(booking, today).ordinal
         highlightedId = bookingId
         delay(320)
-        val list = when (segment) { 0 -> requests; 1 -> upcoming; else -> past }
+        val list = when (segment) { 0 -> ongoing; 1 -> requests; 2 -> upcoming; else -> past }
         val index = list.indexOfFirst { it.id == bookingId }
         if (index >= 0) listState.animateScrollToItem(index + 2)
         viewModel.consumePendingBookingFocus(bookingId)
@@ -961,9 +1019,12 @@ fun HostBookingsScreen(
                 item(key = "bookings-segments") {
                     StaggeredAppear(index = 1, modifier = Modifier.coachTarget("hostBookings.segment")) {
                         HostSegmentedControl(
-                            segments = listOf("Requests" to requests.size, "Upcoming" to upcoming.size, "Past" to past.size),
+                            segments = listOf("Ongoing" to ongoing.size, "Requests" to requests.size, "Upcoming" to upcoming.size, "Past" to past.size),
                             selected = segment,
-                            onSelect = { segment = it },
+                            onSelect = {
+                                openingSegmentSettled = true
+                                segment = it
+                            },
                         )
                     }
                 }
@@ -979,8 +1040,9 @@ fun HostBookingsScreen(
                             item(key = "bookings-empty-$segment") {
                                 StaggeredAppear(index = 2) {
                                     when (segment) {
-                                        0 -> HostEmptyState(Icons.Outlined.Inbox, "No requests right now", "New booking requests land here the moment a guest pays. You'll also get a notification.")
-                                        1 -> HostEmptyState(Icons.Outlined.EventAvailable, "Nothing upcoming", "Approved trips that haven't started yet will show here.")
+                                        0 -> HostEmptyState(Icons.Outlined.DirectionsCar, "No cars out right now", "Cars that are with a renter show here until they are back.")
+                                        1 -> HostEmptyState(Icons.Outlined.Inbox, "No requests right now", "New booking requests land here the moment a guest pays. You'll also get a notification.")
+                                        2 -> HostEmptyState(Icons.Outlined.EventAvailable, "Nothing upcoming", "Approved trips that haven't started yet will show here.")
                                         else -> HostEmptyState(Icons.Outlined.Schedule, "No past trips yet", "Completed, cancelled and declined trips are kept here.")
                                     }
                                 }
@@ -988,7 +1050,14 @@ fun HostBookingsScreen(
                         } else {
                             items(shown, key = { "booking-$segment-${it.id}" }) { booking ->
                                 StaggeredAppear(index = shown.indexOf(booking) + 2) {
-                                    if (segment == 0) {
+                                    if (segment == HostBookingSegment.Ongoing.ordinal) {
+                                        HostOngoingCard(
+                                            booking = booking,
+                                            highlighted = highlightedId == booking.id,
+                                            nowMillis = nowMillis,
+                                            onMessage = { messageGuest(booking) },
+                                        )
+                                    } else if (segment == HostBookingSegment.Requests.ordinal) {
                                         HostRequestCard(
                                             booking = booking,
                                             highlighted = highlightedId == booking.id,
@@ -1024,6 +1093,60 @@ fun HostBookingsScreen(
         )
     }
     @Suppress("UNUSED_EXPRESSION") onBack
+}
+
+/** A car that is out now: who has it, the dates in words, how far along the trip is and when it is back. */
+@Composable
+private fun HostOngoingCard(
+    booking: BookingDto,
+    highlighted: Boolean,
+    nowMillis: Long,
+    onMessage: () -> Unit,
+) {
+    val colors = LocalHayameColors.current
+    val carTitle = booking.cars?.title?.trim().takeUnless { it.isNullOrBlank() } ?: "Hayame listing"
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
+            .background(colors.cardBackground)
+            .border(if (highlighted) 2.dp else 1.dp, if (highlighted) colors.brandBlue else colors.border, RoundedCornerShape(22.dp))
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            HostThumbnail(imageUrl = hostBookingImage(booking), width = 84.dp, height = 66.dp, cornerRadius = 14.dp)
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(carTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = colors.brandNavy, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.Person, contentDescription = null, tint = colors.mutedText, modifier = Modifier.size(13.dp))
+                    Text(tripRenterLine(booking), style = MaterialTheme.typography.bodySmall, color = colors.mutedText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.CalendarMonth, contentDescription = null, tint = colors.brandBlue, modifier = Modifier.size(13.dp))
+                    Text(
+                        tripDateRangeInWords(booking.start_date, booking.end_date),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.brandBlue,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            TripProgressBar(tripProgressFraction(booking, nowMillis))
+            Text(
+                tripReturnLine("Back", booking, nowMillis),
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.mutedText,
+            )
+        }
+        HostCarReceivedNote(booking)
+        HostActionChip("Message guest", Icons.Outlined.ChatBubbleOutline, onMessage)
+    }
 }
 
 @Composable
@@ -1074,11 +1197,11 @@ private fun HostRequestCard(
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Outlined.CalendarMonth, contentDescription = null, tint = colors.brandBlue, modifier = Modifier.size(13.dp))
                     Text(
-                        "${hostDateLabel(booking.start_date)} – ${hostDateLabel(booking.end_date)} • $nights night${if (nights == 1) "" else "s"}",
+                        "${tripDateRangeInWords(booking.start_date, booking.end_date)} • $nights night${if (nights == 1) "" else "s"}",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
                         color = colors.brandBlue,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -1161,11 +1284,11 @@ private fun HostBookingRow(
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Outlined.CalendarMonth, contentDescription = null, tint = colors.brandBlue, modifier = Modifier.size(13.dp))
                     Text(
-                        "${hostDateLabel(booking.start_date)} – ${hostDateLabel(booking.end_date)} • $nights night${if (nights == 1) "" else "s"}",
+                        "${tripDateRangeInWords(booking.start_date, booking.end_date)} • $nights night${if (nights == 1) "" else "s"}",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
                         color = colors.brandBlue,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }

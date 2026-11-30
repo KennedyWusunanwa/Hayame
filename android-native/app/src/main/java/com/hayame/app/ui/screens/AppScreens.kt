@@ -689,6 +689,7 @@ fun MainShell(
     onResumeCheckout: (ResumableCheckoutUi) -> Unit = {},
     onOpenVerification: () -> Unit = {},
     onOpenTerms: () -> Unit = {},
+    onOpenHostOngoingBookings: () -> Unit = {},
 ) {
     var tab by rememberSaveable { mutableStateOf(initialTab) }
     var homeSearchToken by rememberSaveable { mutableStateOf(0) }
@@ -814,6 +815,8 @@ fun MainShell(
                     onOpenAuth = onOpenAuth,
                     onResumeCheckout = onResumeCheckout,
                     onOpenVerification = onOpenVerification,
+                    onOpenTrips = { tab = MainTab.TRIPS },
+                    onOpenHostOngoingBookings = onOpenHostOngoingBookings,
                     onApplySearchToExplore = { search, carType, region, city, brand, model, minPrice, maxPrice, instantOnly, transmission, fuel, deliveryOnly, acOnly ->
                         homeSearchQuery = search
                         homeSearchCarType = carType
@@ -1124,6 +1127,8 @@ private fun HomeTab(
     onApplySearchToExplore: (String, String, String, String, String, String, Int, Float, Boolean, String, String, Boolean, Boolean) -> Unit,
     onResumeCheckout: (ResumableCheckoutUi) -> Unit = {},
     onOpenVerification: () -> Unit = {},
+    onOpenTrips: () -> Unit = {},
+    onOpenHostOngoingBookings: () -> Unit = {},
 ) {
     CoachTour(
         id = "home",
@@ -1135,6 +1140,8 @@ private fun HomeTab(
         ),
     )
     val resumableCheckout = rememberResumableCheckout(viewModel)
+    // Trips that are out now (or the next one), shown above search. Null when there is nothing to show.
+    val tripProgress = rememberHomeTripProgress(viewModel)
     val isAuthenticatedForCheckout by viewModel.isAuthenticated.collectAsState()
     val renterVerification by viewModel.renterVerification.collectAsState()
     // Only renters the server will stop at checkout, and who still have something to do.
@@ -1358,7 +1365,7 @@ private fun HomeTab(
 
     val seasonalGreetingVisible = SeasonalThemeStore.active?.let { !SeasonalThemeStore.isGreetingDismissed(it) } == true
     HayameRefreshBox(
-        onRefresh = { viewModel.loadCars(mapOf("sort" to "new_listings", "limit" to "48")); viewModel.loadFavorites(); viewModel.loadConversations(); viewModel.refreshSavedCheckout(force = true) },
+        onRefresh = { viewModel.loadCars(mapOf("sort" to "new_listings", "limit" to "48")); viewModel.loadFavorites(); viewModel.loadConversations(); viewModel.refreshSavedCheckout(force = true); viewModel.loadBookings() },
         modifier = Modifier.fillMaxSize(),
         indicatorTopPadding = paddingValues.calculateTopPadding(),
     ) {
@@ -1479,6 +1486,15 @@ private fun HomeTab(
                             }
                         }
                     }
+                }
+            }
+            if (tripProgress != null) {
+                item(key = "trip-progress") {
+                    HomeTripProgressCard(
+                        ui = tripProgress,
+                        onOpenHostOngoing = onOpenHostOngoingBookings,
+                        onOpenTrips = onOpenTrips,
+                    )
                 }
             }
             item {

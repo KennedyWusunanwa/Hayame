@@ -1,5 +1,11 @@
 import { NextResponse } from "next/server";
-import { buildAdminHandoverOverdueEmail, buildHandoverReminderEmail, sendAdminNotificationSafe, sendEmailSafe } from "@/lib/email";
+import {
+  buildAdminHandoverOverdueEmail,
+  buildHandoverReminderEmail,
+  buildTripEndingSoonEmail,
+  sendAdminNotificationSafe,
+  sendEmailSafe,
+} from "@/lib/email";
 import { HANDOVER_TABLE, getHandovers, ghanaDate } from "@/lib/handover";
 import { PAYOUT_ITEMS_TABLE, hayameFleetHostIds } from "@/lib/payouts";
 import { sendPushNotificationsToUsers } from "@/lib/push";
@@ -9,11 +15,14 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 /**
- * Runs once a day (see vercel.json). On pick-up day it asks each renter, once,
- * to confirm in the app that they have the car. The day after, it tells the
- * office, once, which renters still have not, so someone can call them.
+ * Runs once a day (see vercel.json). Two jobs:
  *
- * Every step is recorded on the handover row, so running it twice sends nothing twice.
+ * 1. Pick-up: on pick-up day it asks each renter, once, to confirm in the app
+ *    that they have the car. The day after, it tells the office, once, which
+ *    renters still have not, so someone can call them. Every step is recorded
+ *    on the handover row, so running it twice sends nothing twice.
+ * 2. Return: the day before a car is due back, it tells the renter and the host
+ *    that the trip ends tomorrow.
  */
 export async function GET(req: Request) {
   // Vercel sends "Authorization: Bearer <CRON_SECRET>" when that variable is set.
@@ -24,6 +33,88 @@ export async function GET(req: Request) {
   }
 
   const db = createSupabaseAdminClient() as any;
+  const [pickUp, returns] = await Promise.all([
+    pickUpReminders(db).catch((error) => {
+      console.error("[cron/handover-reminders] pick-up reminders failed", error);
+      return { error: "pick-up reminders failed" };
+    }),
+    endingSoonNotices(db).catch((error) => {
+      console.error("[cron/handover-reminders] ending-soon notices failed", error);
+      return { error: "ending-soon notices failed" };
+    }),
+  ]);
+  return NextResponse.json({ pickUp, returns });
+}
+
+/**
+ * The day before a car is due back, the renter and the host are each told once.
+ * It runs once a day and only looks at trips ending tomorrow; the idempotency
+ * keys stop a second run on the same day from sending again.
+ */
+async function endingSoonNotices(db: any) {
+  const tomorrow = ghanaDate(new Date(Date.now() + 86_400_000));
+  const { data: bookings, error } = await db
+    .from("bookings")
+    .select("id,car_id,renter_id,start_date,end_date")
+    .eq("status", "confirmed")
+    .eq("payment_status", "paid")
+    .eq("end_date", tomorrow)
+    // A one-day trip started this morning: its pick-up reminder is enough for today.
+    .lt("start_date", ghanaDate())
+    .limit(500);
+  if (error) throw error;
+  if (!bookings?.length) return { notified: 0 };
+
+  const { data: cars } = await db.from("cars").select("id,title,owner_id").in("id", [...new Set(bookings.map((b: any) => b.car_id))]);
+  const carById = new Map<string, any>((cars ?? []).map((car: any) => [car.id, car]));
+  const personIds = [...new Set([...bookings.map((b: any) => b.renter_id), ...(cars ?? []).map((car: any) => car.owner_id)].filter(Boolean))] as string[];
+  const { data: people } = await db.from("profiles").select("id,full_name").in("id", personIds);
+  const nameOf = (id: string, fallback: string) => (people ?? []).find((person: any) => person.id === id)?.full_name?.trim() || fallback;
+  const emailOf = async (id: string) => {
+    try {
+      return (await db.auth.admin.getUserById(id)).data?.user?.email ?? null;
+    } catch {
+      return null;
+    }
+  };
+
+  let notified = 0;
+  for (const booking of bookings as any[]) {
+    const car = carById.get(booking.car_id);
+    const hostId: string | null = car?.owner_id ?? null;
+    const carTitle = car?.title ?? "car";
+    const sides: Array<{ role: "renter" | "host"; id: string | null; other: string; push: string }> = [
+      { role: "renter", id: booking.renter_id, other: hostId ? nameOf(hostId, "your host") : "your host", push: `Your trip in the ${carTitle} ends tomorrow. Agree a return time with your host today.` },
+      { role: "host", id: hostId, other: nameOf(booking.renter_id, "Your renter"), push: `Your ${carTitle} comes back tomorrow. Agree a return time with your renter today.` },
+    ];
+    for (const side of sides) {
+      if (!side.id) continue;
+      try {
+        const email = await emailOf(side.id);
+        if (email) {
+          const mail = buildTripEndingSoonEmail({ role: side.role, name: nameOf(side.id, ""), counterpartName: side.other, carTitle, startDate: booking.start_date, endDate: booking.end_date });
+          await sendEmailSafe({ to: email, subject: mail.subject, html: mail.html, text: mail.text, idempotencyKey: `booking:${booking.id}:ending-soon:${side.role}` });
+        }
+        await sendPushNotificationsToUsers({
+          adminClient: db,
+          userIds: [side.id],
+          title: side.role === "renter" ? "Your trip ends tomorrow" : "Your car comes back tomorrow",
+          body: side.push,
+          collapseId: `booking:${booking.id}:ending`,
+          preferenceKey: "booking_updates",
+          notificationCategory: "booking_updates",
+          data: { type: "booking_status", bookingId: booking.id, carId: booking.car_id, status: "ending_soon", recipientRole: side.role },
+        });
+        notified += 1;
+      } catch (sendError) {
+        console.error("[cron/handover-reminders] ending-soon notice failed", sendError);
+      }
+    }
+  }
+  return { notified };
+}
+
+async function pickUpReminders(db: any) {
   const today = ghanaDate();
   const earliest = ghanaDate(new Date(Date.now() - 4 * 86_400_000));
   const { data: bookings, error } = await db
@@ -34,11 +125,11 @@ export async function GET(req: Request) {
     .lte("start_date", today)
     .gte("start_date", earliest)
     .limit(500);
-  if (error) return NextResponse.json({ message: "Could not read bookings" }, { status: 500 });
+  if (error) throw error;
 
   const ids = (bookings ?? []).map((booking: any) => booking.id);
   const handovers = await getHandovers(db, ids);
-  if (!handovers.available) return NextResponse.json({ skipped: "handover table missing" });
+  if (!handovers.available) return { skipped: "handover table missing" };
 
   // A booking that has already been paid out (for example one paid straight to the host) needs no confirmation.
   const settled = new Set<string>();
@@ -47,7 +138,7 @@ export async function GET(req: Request) {
     for (const item of items ?? []) settled.add(item.booking_id);
   }
   const open = (bookings ?? []).filter((booking: any) => !settled.has(booking.id) && !handovers.byBooking.get(booking.id)?.confirmed_at);
-  if (open.length === 0) return NextResponse.json({ reminded: 0, chased: 0 });
+  if (open.length === 0) return { reminded: 0, chased: 0 };
 
   const carIds = [...new Set(open.map((booking: any) => booking.car_id))];
   const { data: cars } = await db.from("cars").select("id,title,owner_id").in("id", carIds);
@@ -115,5 +206,5 @@ export async function GET(req: Request) {
   if (overdue.length) {
     await sendAdminNotificationSafe({ template: buildAdminHandoverOverdueEmail({ trips: overdue }), idempotencyKey: `handover:overdue:${today}` });
   }
-  return NextResponse.json({ reminded, chased: overdue.length });
+  return { reminded, chased: overdue.length };
 }

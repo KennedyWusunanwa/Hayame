@@ -13,6 +13,7 @@ import {
   SNAPCHAT_URL,
   SUPPORT_ADDRESS,
   SUPPORT_EMAIL,
+  TIKTOK_URL,
   X_URL,
   YOUTUBE_CHANNEL_URL,
 } from "@/lib/support";
@@ -50,7 +51,7 @@ const structuredData = {
         areaServed: "GH",
         availableLanguage: "English",
       },
-      sameAs: [INSTAGRAM_URL, FACEBOOK_URL, X_URL, SNAPCHAT_URL, YOUTUBE_CHANNEL_URL, IOS_APP_STORE_URL],
+      sameAs: [INSTAGRAM_URL, FACEBOOK_URL, TIKTOK_URL, X_URL, SNAPCHAT_URL, YOUTUBE_CHANNEL_URL, IOS_APP_STORE_URL],
     },
     {
       "@type": "WebSite",

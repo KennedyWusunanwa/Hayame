@@ -14,6 +14,9 @@ export const INSTAGRAM_URL =
 export const FACEBOOK_URL =
   process.env.NEXT_PUBLIC_FACEBOOK_URL?.trim() ||
   "https://web.facebook.com/people/Hayame/61586173402672/";
+export const TIKTOK_URL =
+  process.env.NEXT_PUBLIC_TIKTOK_URL?.trim() ||
+  "https://www.tiktok.com/@hayameofficial";
 export const X_URL =
   process.env.NEXT_PUBLIC_X_URL?.trim() || "https://x.com/hayameofficial";
 export const SNAPCHAT_URL =

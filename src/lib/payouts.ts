@@ -1,5 +1,6 @@
 import "server-only";
 import { getHandovers, type HandoverRow } from "@/lib/handover";
+import { moneyRoute } from "@/lib/offline-payments";
 
 // Host payouts: where each host is paid (a bank account or a mobile money
 // wallet), what each booking earns them, and the ledger of payments made.
@@ -743,7 +744,14 @@ export type AccountingSnapshot = {
     amount: number;
   }>;
   totals: {
+    /** The value of every paid booking, however it was paid. */
     collected: number;
+    /** Of that, what has actually reached Hayame (Paystack, bank, cash). */
+    received: number;
+    /** Of that, what renters paid straight to hosts: it never reached Hayame. */
+    paid_direct: number;
+    /** Of that, what renters still owe on part-paid bookings. */
+    owed_by_renters: number;
     refunded: number;
     service_fees: number;
     host_commission: number;
@@ -824,7 +832,7 @@ export async function getAccountingSnapshot(db: any): Promise<AccountingSnapshot
   const nameOf = (id?: string | null) => personById.get(id ?? "")?.full_name?.trim() || (id ? `User ${id.slice(0, 8).toUpperCase()}` : "Unknown");
 
   const totals: AccountingSnapshot["totals"] = {
-    collected: 0, refunded: 0, service_fees: 0, host_commission: 0, paystack_fees_estimate: 0, deposits_held: 0,
+    collected: 0, received: 0, paid_direct: 0, owed_by_renters: 0, refunded: 0, service_fees: 0, host_commission: 0, paystack_fees_estimate: 0, deposits_held: 0,
     host_earned: 0, host_paid: 0, host_in_progress: 0, host_ready: 0, host_on_hold: 0, host_upcoming: 0, transfer_fees: 0,
     hayame_fleet_revenue: 0,
   };
@@ -864,6 +872,10 @@ export async function getAccountingSnapshot(db: any): Promise<AccountingSnapshot
       totals.refunded = round2(totals.refunded + collected);
     } else {
       totals.collected = round2(totals.collected + collected);
+      const route = moneyRoute(booking);
+      totals.received = round2(totals.received + route.received);
+      totals.paid_direct = round2(totals.paid_direct + route.direct);
+      totals.owed_by_renters = round2(totals.owed_by_renters + route.owed);
       totals.paystack_fees_estimate = round2(totals.paystack_fees_estimate + paystackFeeEstimate(booking, collected));
     }
     if (counts && state && hayameOwned) {
@@ -954,6 +966,11 @@ export async function getAccountingSnapshot(db: any): Promise<AccountingSnapshot
   };
 }
 
+/** A transfer charge above GH₵50 and above 5% of the payment is almost certainly the amount typed in the wrong box. */
+export function transferFeeLooksWrong(fee: number, amount: number) {
+  return fee > Math.max(50, amount * 0.05);
+}
+
 export type PayHostResult =
   | { ok: true; payoutId: string; amount: number; bookings: number; reference: string; status: "paid" | "processing"; needsCode: boolean }
   | { ok: false; reason: string };
@@ -1003,6 +1020,10 @@ export async function payHost(
 
   if (params.channel === "manual" && !String(params.externalReference ?? "").trim()) {
     return { ok: false, reason: "Enter the bank or mobile money reference for the payment you made." };
+  }
+  // The charge box is for what the bank took to send the money, not the amount sent.
+  if (params.channel === "manual" && transferFeeLooksWrong(Number(params.transferFee ?? 0), amount)) {
+    return { ok: false, reason: "The transfer charge looks too high. Enter only what the bank or network charged to send the money (usually GH₵0 to GH₵20), not the amount you paid the host." };
   }
   let transferFee = round2(Math.max(Number(params.transferFee ?? 0), 0));
   if (params.channel === "paystack") {

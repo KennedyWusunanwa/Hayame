@@ -19,6 +19,7 @@ import { Button } from "@/components/ui/button";
 import { FavoriteButton } from "@/components/favorite-button";
 import { ShareCarButton } from "@/components/share-car-button";
 import { BookingWidget } from "@/components/booking-widget";
+import { MobileBookBar } from "@/components/mobile-book-bar";
 import { ImageGallery } from "@/components/image-gallery";
 import { ListingViewTracker } from "@/components/listing-view-tracker";
 import { priceBucket } from "@/lib/analytics/events";
@@ -245,6 +246,12 @@ export default async function CarDetailPage({ params }: PageProps) {
     },
   ];
 
+  // The bottom bar on phones only points at the booking box, so leave it out
+  // where "Book now" would mislead: a car marked unavailable, or the host
+  // looking at their own listing.
+  const showBookBar =
+    car.is_available !== false && !(userId && car.owner?.id === userId);
+
   return (
     <div className="mx-auto max-w-6xl px-6 py-10">
       <ListingViewTracker
@@ -252,6 +259,9 @@ export default async function CarDetailPage({ params }: PageProps) {
         region={car.region}
         priceBucket={priceBucket(car.daily_price)}
       />
+      {showBookBar ? (
+        <MobileBookBar dailyPrice={car.daily_price} targetId="booking-widget" />
+      ) : null}
       <Reveal className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
         <div className="space-y-2">
           <div className="flex flex-wrap items-center gap-3">
@@ -427,7 +437,7 @@ export default async function CarDetailPage({ params }: PageProps) {
             <AvailabilityPreview carId={car.id} minNights={minimumTripNights(car)} />
           </div>
           <div className="order-4 lg:order-none">
-            <div id="booking-widget">
+            <div id="booking-widget" className="scroll-mt-24">
               <BookingWidget
                 carId={car.id}
                 dailyPrice={car.daily_price}

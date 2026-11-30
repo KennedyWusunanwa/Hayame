@@ -2353,3 +2353,59 @@ export function buildAdminPayoutFailedEmail(params: {
     cta: { label: "Open payouts", url: `${siteUrl}/admin/accounting?tab=hosts` },
   });
 }
+
+// ---------------------------------------------------------------------------
+// A trip is almost over: both sides are told the day before the car is due back.
+// ---------------------------------------------------------------------------
+
+/** "Wednesday 9 December 2026" from "2026-12-09". */
+function longDay(isoDate: string) {
+  const date = new Date(`${String(isoDate).slice(0, 10)}T00:00:00Z`);
+  if (Number.isNaN(date.getTime())) return String(isoDate);
+  return date.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+}
+
+export function buildTripEndingSoonEmail(params: {
+  role: "renter" | "host";
+  name?: string | null;
+  counterpartName: string;
+  carTitle: string;
+  startDate: string;
+  endDate: string;
+}) {
+  const returnDay = longDay(params.endDate);
+  const rows = [
+    { label: "Car", value: params.carTitle },
+    { label: params.role === "renter" ? "Host" : "Renter", value: params.counterpartName },
+    { label: "Trip started", value: longDay(params.startDate) },
+    { label: "Car due back", value: returnDay },
+  ];
+  if (params.role === "renter") {
+    return renderPersonNotice({
+      subject: `${appName}: Your trip in the ${params.carTitle} ends tomorrow`,
+      eyebrow: "Your trip",
+      heading: "Your trip ends tomorrow",
+      name: params.name,
+      paragraphs: [
+        `Your trip in the ${params.carTitle} ends tomorrow, ${returnDay}. Please agree a return time and place with ${params.counterpartName} today, and bring the car back as you received it: same fuel level, clean, and on time.`,
+        `Need the car for longer? Message ${params.counterpartName} before the trip ends. Extra days are booked through ${appName} so you stay covered.`,
+      ],
+      rows,
+      cta: { label: "Open your trip", url: `${siteUrl}/dashboard/bookings` },
+      small: "A late return can lead to extra charges under the rental terms. If something has happened to the car, tell your host and reply to this email straight away.",
+    });
+  }
+  return renderPersonNotice({
+    subject: `${appName}: Your ${params.carTitle} comes back tomorrow`,
+    eyebrow: "Your car",
+    heading: "Your car comes back tomorrow",
+    name: params.name,
+    paragraphs: [
+      `${params.counterpartName}'s trip in your ${params.carTitle} ends tomorrow, ${returnDay}. Agree a return time and place with them today.`,
+      "When the car is back, check it against how it left: fuel, mileage, damage and cleanliness. If anything is wrong, open a dispute on the booking within 24 hours so we can step in.",
+    ],
+    rows,
+    cta: { label: "Open your bookings", url: `${siteUrl}/host/bookings` },
+    small: `If the renter asks for more days, the extension is booked through ${appName} so both of you stay covered.`,
+  });
+}

@@ -59,6 +59,12 @@ final class AppState: ObservableObject {
     @Published var hostApplication: HostApplication?
     @Published var hostAccessState: HostAccessState = .unknown
     @Published var hostModeEnabled = false
+    /// Settings > Home: show current trips above search on Home. On unless switched off.
+    @Published var showTripProgress: Bool = (UserDefaults.standard.object(forKey: "hayame.show_trip_progress") as? Bool) ?? true {
+        didSet { UserDefaults.standard.set(showTripProgress, forKey: "hayame.show_trip_progress") }
+    }
+    /// Set when Home's trip progress card is tapped by a host: Bookings opens on Ongoing.
+    @Published var hostBookingsOpenOngoing = false
     @Published var hostApplicationStatus: String?
     @Published var publicCarsLoadState: ViewLoadState = .idle
     @Published var bookingsLoadState: ViewLoadState = .idle
@@ -521,6 +527,12 @@ final class AppState: ObservableObject {
             // `-HAYAME_SHOW_CAR_RECEIVED` puts the first trip on its pick-up day, waiting for
             // the renter to confirm they have the car; `-HAYAME_CAR_RECEIVED_DONE` shows it confirmed.
             let args = ProcessInfo.processInfo.arguments
+            // `-HAYAME_TRIP_OUT_NOW` puts the first trip a third of the way through,
+            // to show trip progress on Home and in the host's Ongoing tab.
+            if index == 0, args.contains("-HAYAME_TRIP_OUT_NOW") {
+                value.startDate = Calendar.current.date(byAdding: .hour, value: -30, to: .now) ?? .now
+                value.endDate = Calendar.current.date(byAdding: .hour, value: 55, to: .now) ?? .now
+            }
             if index == 0, args.contains("-HAYAME_SHOW_CAR_RECEIVED") || args.contains("-HAYAME_CAR_RECEIVED_DONE") {
                 value.startDate = Calendar.current.date(byAdding: .hour, value: -2, to: .now) ?? .now
                 if args.contains("-HAYAME_CAR_RECEIVED_DONE") {
@@ -1721,6 +1733,14 @@ final class AppState: ObservableObject {
             )
             return false
         }
+    }
+
+    /// From Home's trip progress card: straight to the host's cars that are out now.
+    func openHostOngoingBookings() {
+        guard hostAccessState == .host else { return }
+        hostBookingsOpenOngoing = true
+        hostTab = .bookings
+        hostModeEnabled = true
     }
 
     /// The renter confirms they have received the car, which lets Hayame release
@@ -3075,6 +3095,11 @@ final class AppState: ObservableObject {
         isAuthenticated = true
         isGuestMode = false
 
+        // An app opened after a while holds an expired token: renew it first.
+        if let token = authToken, Self.tokenExpiresSoon(token) {
+            _ = await refreshSession(replacing: token)
+        }
+
         do {
             try await refreshCurrentUserContext()
             await refreshAllRemoteData()
@@ -3084,7 +3109,14 @@ final class AppState: ObservableObject {
             routePendingPushNotificationIfNeeded()
         } catch {
             if let apiError = error as? APIError, apiError.statusCode == 401 {
-                let refreshed = await refreshAccessTokenIfPossible()
+                let outcome = await refreshSession()
+                if outcome == .unreachable {
+                    // The network failed, not the session: stay signed in and try again later.
+                    syncErrorMessage = Self.unreachableMessage
+                    startPolling()
+                    return
+                }
+                let refreshed = outcome == .refreshed
                 if refreshed {
                     do {
                         try await refreshCurrentUserContext()
@@ -3120,11 +3152,59 @@ final class AppState: ObservableObject {
         }
     }
 
-    private func refreshAccessTokenIfPossible() async -> Bool {
-        guard let refreshToken, !refreshToken.isEmpty else { return false }
+    /// What came of trying to renew the session.
+    private enum SessionRefreshOutcome {
+        /// A new access token is stored.
+        case refreshed
+        /// The server refused the refresh token: the session really is over.
+        case rejected
+        /// The server could not be reached. The session may be fine; nobody is logged out for this.
+        case unreachable
+    }
+
+    /// The refresh in flight, shared by every request that needs one. Refresh
+    /// tokens are single-use: two refreshes racing with the same token can make
+    /// the server revoke the whole session, which showed up as being logged out
+    /// right after saving the profile.
+    private var sessionRefreshTask: Task<SessionRefreshOutcome, Never>?
+
+    /// Renews the session at most once at a time. `staleToken` is the access
+    /// token the caller just failed with: if another request has already
+    /// replaced it, there is nothing left to do.
+    private func refreshSession(replacing staleToken: String? = nil) async -> SessionRefreshOutcome {
+        if let staleToken, let current = authToken, !current.isEmpty, current != staleToken {
+            return .refreshed
+        }
+        if let running = sessionRefreshTask {
+            return await running.value
+        }
+        let task = Task { @MainActor in await self.performSessionRefresh() }
+        sessionRefreshTask = task
+        let outcome = await task.value
+        sessionRefreshTask = nil
+        return outcome
+    }
+
+    private func performSessionRefresh() async -> SessionRefreshOutcome {
+        guard let refreshToken, !refreshToken.isEmpty else { return .rejected }
+        let refreshed: MobileAuthSessionDTO
         do {
-            let refreshed = try await api.refreshToken(baseURL: apiBaseURL, refreshToken: refreshToken)
-            guard let token = refreshed.access_token else { return false }
+            refreshed = try await api.refreshToken(baseURL: apiBaseURL, refreshToken: refreshToken)
+        } catch let apiError as APIError {
+            if let status = apiError.statusCode, [400, 401, 403].contains(status) { return .rejected }
+            return .unreachable
+        } catch {
+            return .unreachable
+        }
+        guard let token = refreshed.access_token, !token.isEmpty else { return .rejected }
+
+        // Stored at once: the old refresh token is spent, so losing the new pair
+        // to a failed follow-up request would end the session.
+        self.authToken = token
+        self.refreshToken = refreshed.refresh_token ?? refreshToken
+        persistSession()
+
+        do {
             let resolvedUser: MobileAuthUserDTO
             let resolvedProfile: ProfileDTO?
             if let user = refreshed.user {
@@ -3137,49 +3217,97 @@ final class AppState: ObservableObject {
             }
             applySession(
                 token: token,
-                refreshToken: refreshed.refresh_token ?? refreshToken,
+                refreshToken: self.refreshToken,
                 user: resolvedUser,
                 profile: resolvedProfile,
                 isHost: refreshed.is_host,
                 hostStatus: refreshed.host_application_status ?? refreshed.host_status
             )
-            return true
         } catch {
-            return false
+            // The tokens are renewed; the profile catches up on the next sync.
         }
+        return .refreshed
     }
+
+    private func refreshAccessTokenIfPossible() async -> Bool {
+        await refreshSession() == .refreshed
+    }
+
+    /// True when a server's answer means "your access token has expired". Our
+    /// API says 401; file storage answers 400 or 403 with the reason in words.
+    private static func isExpiredTokenError(_ error: APIError) -> Bool {
+        if error.statusCode == 401 { return true }
+        let text = error.message.lowercased()
+        return text.contains("exp\" claim") || text.contains("exp claim") || text.contains("jwt expired")
+            || text.contains("invalid jwt") || text.contains("token is expired")
+    }
+
+    /// True when the access token has run out, or will within a minute. Read
+    /// from the token itself, so a request never has to fail first.
+    private static func tokenExpiresSoon(_ token: String) -> Bool {
+        let parts = token.split(separator: ".")
+        guard parts.count == 3 else { return false }
+        var payload = String(parts[1]).replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        while payload.count % 4 != 0 { payload.append("=") }
+        guard let data = Data(base64Encoded: payload),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let expiry = (object["exp"] as? NSNumber)?.doubleValue else { return false }
+        return expiry - Date().timeIntervalSince1970 < 60
+    }
+
+    private static let unreachableMessage = "We couldn't reach Hayame. Check your connection and try again."
 
     private func withAuthenticatedToken<T>(
         _ operation: (_ token: String) async throws -> T
     ) async throws -> T {
-        guard let token = authToken, !token.isEmpty else {
+        guard var token = authToken, !token.isEmpty else {
             throw APIError(message: "Session expired. Please log in again.", statusCode: 401)
+        }
+
+        // Renew ahead of time. Photo uploads go straight to file storage, which
+        // does not answer 401 for an expired token, so they used to fail with
+        // a raw "exp claim" message instead of renewing.
+        if Self.tokenExpiresSoon(token), await refreshSession(replacing: token) == .refreshed,
+           let fresh = authToken, !fresh.isEmpty {
+            token = fresh
         }
 
         do {
             return try await operation(token)
-        } catch let apiError as APIError where apiError.statusCode == 401 {
-            let refreshed = await refreshAccessTokenIfPossible()
-            guard refreshed, let retryToken = authToken, !retryToken.isEmpty else {
+        } catch let apiError as APIError where Self.isExpiredTokenError(apiError) {
+            switch await refreshSession(replacing: token) {
+            case .unreachable:
+                // Not a reason to log anyone out: the network is down, not the session.
+                throw APIError(message: Self.unreachableMessage)
+            case .rejected:
                 let tokenStillValid = await canResolveCurrentUserWithToken(token)
                 if tokenStillValid {
-                    throw apiError
+                    throw Self.readable(apiError)
                 }
                 expireSessionAfterUnauthorized()
                 throw APIError(message: "Session expired. Please log in again.", statusCode: 401)
-            }
-
-            do {
-                return try await operation(retryToken)
-            } catch let retryError as APIError where retryError.statusCode == 401 {
-                let tokenStillValid = await canResolveCurrentUserWithToken(retryToken)
-                if tokenStillValid {
-                    throw retryError
+            case .refreshed:
+                guard let retryToken = authToken, !retryToken.isEmpty else {
+                    throw APIError(message: "Session expired. Please log in again.", statusCode: 401)
                 }
-                expireSessionAfterUnauthorized()
-                throw APIError(message: "Session expired. Please log in again.", statusCode: 401)
+                do {
+                    return try await operation(retryToken)
+                } catch let retryError as APIError where Self.isExpiredTokenError(retryError) {
+                    let tokenStillValid = await canResolveCurrentUserWithToken(retryToken)
+                    if tokenStillValid {
+                        throw Self.readable(retryError)
+                    }
+                    expireSessionAfterUnauthorized()
+                    throw APIError(message: "Session expired. Please log in again.", statusCode: 401)
+                }
             }
         }
+    }
+
+    /// Never show a person the token's own error text.
+    private static func readable(_ error: APIError) -> APIError {
+        guard error.statusCode != 401, isExpiredTokenError(error) else { return error }
+        return APIError(message: "Your session expired. Please try again.", statusCode: error.statusCode)
     }
 
     private func canResolveCurrentUserWithToken(_ token: String) async -> Bool {
@@ -4723,7 +4851,7 @@ final class AppState: ObservableObject {
     static func userFacingMessage(_ error: Error, fallback: String) -> String {
         if isCancellation(error) { return "" }
         // TRUSTED: our backend's APIError message is sanitized by failJson() server-side.
-        if let apiError = error as? APIError { return apiError.message }
+        if let apiError = error as? APIError { return readable(apiError).message }
         // Network/transport errors → one friendly line, never the raw OS description.
         if isNetworkError(error) { return "Poor network. Please check your connection and try again." }
         // UNTRUSTED unknowns (DecodingError, file/photo/biometric/OS errors) must never

@@ -1,8 +1,11 @@
 package com.hayame.app.core.repo
 
 import com.hayame.app.BuildConfig
+import com.hayame.app.core.network.HayameApi
 import com.hayame.app.core.network.NetworkClient
+import com.hayame.app.core.session.AccessTokenRejectedException
 import com.hayame.app.core.session.SessionStore
+import com.hayame.app.core.session.isExpiredTokenMessage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -17,6 +20,7 @@ import java.util.UUID
 
 class StorageRepository(
     private val sessionStore: SessionStore,
+    private val api: HayameApi = NetworkClient.api,
 ) {
     @Serializable
     private data class StorageListRequest(
@@ -45,8 +49,27 @@ class StorageRepository(
     suspend fun uploadAvatar(userId: String, file: File): String =
         withContext(Dispatchers.IO) { uploadAvatarBlocking(userId, file) }
 
-    private suspend fun uploadAvatarBlocking(userId: String, file: File): String {
-        val auth = sessionStore.authHeader() ?: throw IllegalStateException("Unauthorized")
+    /**
+     * Runs a Storage call with the signed-in token. The token is refreshed first when it has
+     * expired or is about to, and when Storage still refuses it as expired (it answers 400
+     * or 403 for that, not 401) the session is refreshed once and the call retried once.
+     * A second refusal surfaces as [AccessTokenRejectedException], never as Storage's own text.
+     */
+    private suspend fun <T> withStorageAuth(block: (authHeader: String) -> T): T {
+        val auth = sessionStore.freshAuthHeader(api) ?: throw IllegalStateException("Unauthorized")
+        return try {
+            block(auth)
+        } catch (error: AccessTokenRejectedException) {
+            if (!sessionStore.refreshSession(api, failedAccessToken = auth.removePrefix("Bearer "))) throw error
+            block(sessionStore.authHeader() ?: throw error)
+        }
+    }
+
+    private suspend fun uploadAvatarBlocking(userId: String, file: File): String = withStorageAuth { auth ->
+        uploadAvatarWithAuth(auth, userId, file)
+    }
+
+    private fun uploadAvatarWithAuth(auth: String, userId: String, file: File): String {
         val path = "$userId/avatar-${System.currentTimeMillis()}-${UUID.randomUUID()}.${file.extension.ifBlank { "jpg" }}"
         val buckets = buildList {
             addIfMissing(BuildConfig.SUPABASE_AVATAR_BUCKET)
@@ -83,7 +106,8 @@ class StorageRepository(
         withContext(Dispatchers.IO) { findLatestAvatarUrlBlocking(userId) }
 
     private suspend fun findLatestAvatarUrlBlocking(userId: String): String? {
-        val auth = sessionStore.authHeader() ?: return null
+        // Best effort, and a list that fails is skipped below: no refresh-and-retry here.
+        val auth = runCatching { sessionStore.freshAuthHeader(api) }.getOrNull() ?: return null
         val normalizedUserId = userId.trim()
         if (normalizedUserId.isBlank()) return null
 
@@ -115,16 +139,17 @@ class StorageRepository(
         withContext(Dispatchers.IO) { uploadHostIdBlocking(userId, side, file) }
 
     private suspend fun uploadHostIdBlocking(userId: String, side: String, file: File): String {
-        val auth = sessionStore.authHeader() ?: throw IllegalStateException("Unauthorized")
         val normalizedSide = if (side.lowercase() == "back") "back" else "front"
         val path = "$userId/$normalizedSide-${System.currentTimeMillis()}-${UUID.randomUUID()}.${file.extension.ifBlank { "jpg" }}"
-        uploadObject(
-            authHeader = auth,
-            bucket = BuildConfig.SUPABASE_HOST_ID_BUCKET.ifBlank { "host-ids" },
-            objectPath = path,
-            file = file,
-            isPublic = false,
-        )
+        withStorageAuth { auth ->
+            uploadObject(
+                authHeader = auth,
+                bucket = BuildConfig.SUPABASE_HOST_ID_BUCKET.ifBlank { "host-ids" },
+                objectPath = path,
+                file = file,
+                isPublic = false,
+            )
+        }
         return path
     }
 
@@ -135,15 +160,16 @@ class StorageRepository(
      */
     suspend fun uploadRenterVerificationPhoto(userId: String, kind: String, file: File): String =
         withContext(Dispatchers.IO) {
-            val auth = sessionStore.authHeader() ?: throw IllegalStateException("Unauthorized")
             val path = "$userId/renter-$kind-${System.currentTimeMillis()}.jpg"
-            uploadObject(
-                authHeader = auth,
-                bucket = BuildConfig.SUPABASE_HOST_ID_BUCKET.ifBlank { "host-ids" },
-                objectPath = path,
-                file = file,
-                isPublic = false,
-            )
+            withStorageAuth { auth ->
+                uploadObject(
+                    authHeader = auth,
+                    bucket = BuildConfig.SUPABASE_HOST_ID_BUCKET.ifBlank { "host-ids" },
+                    objectPath = path,
+                    file = file,
+                    isPublic = false,
+                )
+            }
             path
         }
 
@@ -183,6 +209,8 @@ class StorageRepository(
             // Preserve bucket-fallback detection, but never let the raw Supabase body
             // (a direct-to-Supabase response, not sanitized by our backend) reach the UI.
             if (isBucketNotFound(raw)) throw IllegalStateException("bucket not found")
+            // An expired token comes back as 400 or 403 with the reason only in the body.
+            if (response.code == 401 || isExpiredTokenMessage(raw)) throw AccessTokenRejectedException()
             throw IllegalStateException("Storage upload failed (${response.code})")
         }
     }

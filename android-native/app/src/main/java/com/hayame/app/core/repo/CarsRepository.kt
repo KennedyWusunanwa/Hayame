@@ -28,13 +28,13 @@ class CarsRepository(
 ) : RepositorySupport(api, sessionStore) {
 
     suspend fun getCars(params: Map<String, String> = emptyMap()): CarsEnvelope {
-        val auth = sessionStore.authHeader()
+        val auth = optionalAuthHeader()
         val mobileParams = mapOf("mobile" to "1", "limit" to "48") + params
         return api.getCars(auth = auth, params = mobileParams)
     }
 
     suspend fun getCarDetail(carId: String): CarDetailEnvelope {
-        val auth = sessionStore.authHeader()
+        val auth = optionalAuthHeader()
         return api.getCarDetail(id = carId, auth = auth)
     }
 

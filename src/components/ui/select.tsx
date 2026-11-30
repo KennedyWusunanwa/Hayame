@@ -3,6 +3,11 @@ import { cn } from "@/lib/utils";
 
 export type SelectProps = React.SelectHTMLAttributes<HTMLSelectElement>;
 
+/**
+ * The site's dropdown. Its arrow, and the right padding that keeps text clear
+ * of it, come from the `select` rule in globals.css, which covers every native
+ * select on the site, so do not add a second arrow here.
+ */
 const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
   ({ className, children, ...props }, ref) => (
     <select

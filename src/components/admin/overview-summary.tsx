@@ -1,3 +1,4 @@
+import { moneyRoute } from "@/lib/offline-payments";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { can, type AdminRole } from "@/lib/admin-permissions";
@@ -107,7 +108,7 @@ export async function AdminOverviewSummary({ role }: { role: AdminRole }) {
     const [ledgerResult, balanceResult, totalsResult] = await Promise.all([
       db
         .from("bookings")
-        .select("status,payment_status,total_price,platform_fee,deposit_amount,paid_at")
+        .select("status,payment_status,total_price,platform_fee,deposit_amount,paid_at,payment_provider,payment_reference")
         .in("payment_status", ["paid", "refunded"])
         .limit(10000)
         .then((result: any) => result, () => ({ data: null, error: true })),
@@ -137,6 +138,18 @@ export async function AdminOverviewSummary({ role }: { role: AdminRole }) {
       : paid
           .filter((row) => ["awaiting_host", "confirmed"].includes(String(row.status)))
           .reduce((sum, row) => sum + Number(row.deposit_amount ?? 0), 0);
+
+  // Where the money went: a booking's total is not always money Hayame received.
+  const routed =
+    paid === null
+      ? null
+      : paid.reduce(
+          (sum, row) => {
+            const route = moneyRoute(row);
+            return { received: sum.received + route.received, direct: sum.direct + route.direct, owed: sum.owed + route.owed };
+          },
+          { received: 0, direct: 0, owed: 0 },
+        );
 
   const canReview = can(role, "applications.review");
   const queue: { label: string; value: Count; href: string; show: boolean }[] = [
@@ -207,7 +220,10 @@ export async function AdminOverviewSummary({ role }: { role: AdminRole }) {
 
         {seeMoney ? (
           <Group title="Money" href="/admin/payments">
-            <Line label="Paid for bookings, all time" value={cedis(total(paid, "total_price"))} strong />
+            <Line label="Received by Hayame, all time" value={cedis(routed?.received ?? null)} strong />
+            <Line label="Paid straight to hosts by renters" value={cedis(routed?.direct ?? null)} />
+            <Line label="Still owed by renters" value={cedis(routed?.owed ?? null)} />
+            <Line label="All bookings paid for, any route" value={cedis(total(paid, "total_price"))} />
             <Line label="Paid this month" value={cedis(total(paid, "total_price", monthStart))} />
             <Line label="Paid today" value={cedis(total(paid, "total_price", dayStart))} />
             <Line label="Platform fees earned" value={cedis(total(paid, "platform_fee"))} strong />

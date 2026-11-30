@@ -665,6 +665,11 @@ fun HayameNavApp(
                             onResumeCheckout = openResumableCheckout,
                             onOpenVerification = openRenterVerification,
                             onOpenTerms = openTerms,
+                            // The Home "cars out now" card: hosting mode, Bookings, Ongoing.
+                            onOpenHostOngoingBookings = {
+                                viewModel.requestHostOngoingBookings()
+                                enterHostMode(null)
+                            },
                         )
                     }
                     composable(NavRoutes.RenterVerification) {

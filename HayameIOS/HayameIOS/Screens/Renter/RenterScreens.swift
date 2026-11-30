@@ -123,7 +123,13 @@ struct ScreenshotRenterRouteView: View {
     }
 
     private var screenshotCar: Car {
-        appState.cars.first(where: { $0.id == "car-001" }) ??
+        // `-HAYAME_SCREENSHOT_CAR <listing id>` picks a real listing (videos, store art).
+        let args = ProcessInfo.processInfo.arguments
+        if let index = args.firstIndex(of: "-HAYAME_SCREENSHOT_CAR"), args.indices.contains(index + 1),
+           let picked = appState.cars.first(where: { $0.id == args[index + 1] }) {
+            return picked
+        }
+        return appState.cars.first(where: { $0.id == "car-001" }) ??
             appState.cars.first ??
             MockDataService.cars[0]
     }
@@ -312,7 +318,7 @@ struct ScreenshotRenterRouteView: View {
                 guard appState.hostBookings.isEmpty else { return }
                 appState.hostBookings = appState.renterBookings.enumerated().map { index, booking in
                     var request = booking
-                    if index == 0 { request.status = .awaitingHost }
+                    if index == 0, !ProcessInfo.processInfo.arguments.contains("-HAYAME_TRIP_OUT_NOW") { request.status = .awaitingHost }
                     return request
                 }
                 appState.bookingsLoadState = appState.hostBookings.isEmpty ? .empty : .loaded
@@ -452,7 +458,9 @@ struct ScreenshotRenterRouteView: View {
         if appState.hostBookings.isEmpty {
             appState.hostBookings = appState.renterBookings.enumerated().map { index, booking in
                 var request = booking
-                if index == 0 { request.status = .awaitingHost; request.paymentStatus = .paid }
+                // With `-HAYAME_TRIP_OUT_NOW` the first booking stays a trip in progress.
+                let outNow = ProcessInfo.processInfo.arguments.contains("-HAYAME_TRIP_OUT_NOW")
+                if index == 0, !outNow { request.status = .awaitingHost; request.paymentStatus = .paid }
                 if index == 1 { request.status = .completed }
                 return request
             }
@@ -721,6 +729,9 @@ struct RenterHomeScreen: View {
 
                 // The season's greeting, when a theme is live and until it is closed.
                 SeasonalGreetingBanner()
+
+                // Cars the host has out, or the renter's own trip, with how far along each is.
+                HomeTripProgressCard()
 
                 HStack(spacing: 4) {
                     TextField("Car, city, or host...", text: $homeSearchText)

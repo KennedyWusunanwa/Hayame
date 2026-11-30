@@ -1,6 +1,7 @@
 import type { CSSProperties } from "react";
 import Image from "next/image";
 import { HeroSearchBar } from "@/components/marketing/search-bar";
+import { TripProgressWidget } from "@/components/trip-progress";
 import { Palm } from "@/components/marketing/home-art";
 
 const LINE_ONE = ["Rent", "a", "car,", "anytime,"];
@@ -109,6 +110,8 @@ export function Hero() {
         </div>
 
         <div className="relative z-10 -mt-6 lg:mt-28">
+          {/* A signed-in visitor's current trips; nothing for everyone else. */}
+          <TripProgressWidget className="mb-3 lg:max-w-xl" />
           <HeroSearchBar />
         </div>
       </div>

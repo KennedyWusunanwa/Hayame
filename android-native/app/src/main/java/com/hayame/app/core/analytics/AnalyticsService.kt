@@ -2,6 +2,7 @@ package com.hayame.app.core.analytics
 
 import android.content.Context
 import com.hayame.app.BuildConfig
+import com.hayame.app.core.network.NetworkClient
 import com.hayame.app.core.session.SessionStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -14,6 +15,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
+import java.util.concurrent.CancellationException
 import java.util.concurrent.TimeUnit
 
 /** First-party, consent-gated product analytics matching the iOS client. */
@@ -112,10 +114,26 @@ object AnalyticsService {
             val request = Request.Builder()
                 .url(BuildConfig.API_BASE_URL.trimEnd('/') + path)
                 .header("Content-Type", "application/json")
-                .apply { sessionStore.authHeader()?.let { header("Authorization", it) } }
+                .apply { analyticsAuthHeader()?.let { header("Authorization", it) } }
                 .post(json.toString().toRequestBody("application/json".toMediaType()))
                 .build()
             client.newCall(request).execute().close()
+        }
+    }
+
+    /**
+     * The signed-in header, refreshed first when the token has expired or is about to (the
+     * same shared refresh every other call uses). Analytics never fails over this: when the
+     * refresh cannot be made right now the stored token is sent as before, and when the
+     * session is over the event goes out signed out.
+     */
+    private suspend fun analyticsAuthHeader(): String? {
+        return try {
+            sessionStore.freshAuthHeader(NetworkClient.api)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Throwable) {
+            sessionStore.authHeader()
         }
     }
 

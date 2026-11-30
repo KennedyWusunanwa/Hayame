@@ -16,6 +16,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { OutNowPanel } from "@/components/trip-progress";
 import { TripStatusTracker } from "@/components/trip-status-tracker";
 import { formatCurrency, getInitials } from "@/lib/utils";
 import { friendlyError } from "@/lib/client-errors";
@@ -269,6 +270,7 @@ export function BookingsTable({ mode = "host" }: { mode?: "host" | "renter" }) {
   if (mode === "renter") {
     return (
       <div className="space-y-6">
+        <OutNowPanel rows={renterRows} asHost={false} />
         <Card>
           <CardHeader>
             <CardTitle>Your bookings</CardTitle>
@@ -296,6 +298,8 @@ export function BookingsTable({ mode = "host" }: { mode?: "host" | "renter" }) {
 
   return (
     <div className="space-y-6">
+      {/* Cars that are out right now come first, each with how far through its trip it is. */}
+      <OutNowPanel rows={ownerRows} asHost />
       <Card>
         <CardHeader>
           <CardTitle>Bookings on your cars</CardTitle>
@@ -915,7 +919,8 @@ function bookingSortTimestamp(booking: BookingRow) {
 function formatDateLabel(value?: string | null) {
   if (!value) return "N/A";
   try {
-    return format(parseISO(value), "MMM d, yyyy");
+    // The weekday and the month in words, so nobody has to work out which day it is.
+    return format(parseISO(value), "EEE, d MMM yyyy");
   } catch {
     return value;
   }

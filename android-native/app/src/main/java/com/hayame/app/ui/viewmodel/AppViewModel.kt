@@ -32,7 +32,11 @@ import com.hayame.app.core.repo.CarsRepository
 import com.hayame.app.core.repo.HostRepository
 import com.hayame.app.core.repo.MessagingRepository
 import com.hayame.app.core.repo.StorageRepository
+import com.hayame.app.core.session.AccessTokenRejectedException
+import com.hayame.app.core.session.SessionExpiredException
+import com.hayame.app.core.session.SessionRefreshUnavailableException
 import com.hayame.app.core.session.SessionStore
+import com.hayame.app.core.session.isExpiredTokenMessage
 import com.hayame.app.push.PushTokenStore
 import com.hayame.app.ui.navigation.HostMainTab
 import com.hayame.app.ui.navigation.MainTab
@@ -226,6 +230,8 @@ data class AuthPromptRequest(
 )
 
 private const val WrongEmailOrPasswordMessage = "Wrong email or password."
+private const val SessionEndedMessage = "Your session expired. Please log in again."
+private const val SessionExpiredTryAgainMessage = "Your session expired. Please try again."
 
 class AppViewModel(
     private val authRepository: AuthRepository,
@@ -359,6 +365,18 @@ class AppViewModel(
     private val _browseLocation = MutableStateFlow("" to "")
     val browseLocation: StateFlow<Pair<String, String>> = _browseLocation.asStateFlow()
 
+    /** Settings switch "Trip progress on Home": the card above search on the renter Home. */
+    private val _showTripProgress = MutableStateFlow(true)
+    val showTripProgress: StateFlow<Boolean> = _showTripProgress.asStateFlow()
+
+    /** The Home trip progress card had something to show the last time bookings loaded. */
+    private val _tripProgressWasVisible = MutableStateFlow(false)
+    val tripProgressWasVisible: StateFlow<Boolean> = _tripProgressWasVisible.asStateFlow()
+
+    /** Home asked the host Bookings screen to open on its Ongoing segment. */
+    private val _pendingHostOngoingBookings = MutableStateFlow(false)
+    val pendingHostOngoingBookings: StateFlow<Boolean> = _pendingHostOngoingBookings.asStateFlow()
+
     private val _appearanceTransitionEvents = MutableSharedFlow<Boolean>(extraBufferCapacity = 1)
     val appearanceTransitionEvents: SharedFlow<Boolean> = _appearanceTransitionEvents.asSharedFlow()
 
@@ -439,6 +457,16 @@ class AppViewModel(
         viewModelScope.launch {
             PushEvents.events.collect { data -> handlePushData(data) }
         }
+        // The one automatic sign-out: the server refused to refresh the session (400/401/403).
+        // A refresh that failed for lack of a connection never comes through here.
+        viewModelScope.launch {
+            sessionStore.sessionEnded.collect {
+                if (_isAuthenticated.value) {
+                    logout()
+                    _snackbar.value = SessionEndedMessage
+                }
+            }
+        }
     }
 
     /** A push arrived while the app is open: refresh what it talks about. */
@@ -475,6 +503,8 @@ class AppViewModel(
         refreshConversations()
         refreshRenterVerification()
         refreshTerms()
+        // The profile did not load at launch (no connection, say): try again now.
+        if (_me.value == null) refreshProfile()
     }
 
     fun dismissSnackbar() {
@@ -516,6 +546,18 @@ class AppViewModel(
         AppearanceMode.DARK -> true
     }
 
+    fun setShowTripProgress(enabled: Boolean) {
+        _showTripProgress.value = enabled
+        viewModelScope.launch { sessionStore.setShowTripProgress(enabled) }
+    }
+
+    /** Home reports whether its trip progress card has anything to show, once bookings have loaded. */
+    fun noteTripProgressVisible(visible: Boolean) {
+        if (_tripProgressWasVisible.value == visible) return
+        _tripProgressWasVisible.value = visible
+        viewModelScope.launch { runCatching { sessionStore.setTripProgressWasVisible(visible) } }
+    }
+
     fun setBrowseLocation(city: String, region: String) {
         val next = city.trim() to region.trim()
         _browseLocation.value = next
@@ -529,6 +571,8 @@ class AppViewModel(
                 _appearanceMode.value = AppearanceMode.fromStorage(sessionStore.appearanceMode())
                 _darkModeEnabled.value = resolveDarkMode()
                 _browseLocation.value = sessionStore.browseLocation()
+                _showTripProgress.value = sessionStore.showTripProgress()
+                _tripProgressWasVisible.value = sessionStore.tripProgressWasVisible()
                 restoreBookingDraft()
                 val loggedIn = authRepository.isLoggedIn()
                 _isAuthenticated.value = loggedIn
@@ -539,9 +583,21 @@ class AppViewModel(
                         runCatching { loadMeWithAvatarFallback() }
                             .onSuccess { _me.value = it }
                             .onFailure {
-                                _snackbar.value = it.readableMessage("Session expired. Please log in again.")
-                                authRepository.logout()
-                                _isAuthenticated.value = false
+                                // A profile that did not load is not a dead session: no
+                                // connection at launch used to sign people out here. Only the
+                                // refresh endpoint ending the session does that (see init),
+                                // and the profile is loaded again when the app comes back.
+                                if (!authRepository.isLoggedIn()) {
+                                    // The server ended the session before anyone was listening.
+                                    if (_isAuthenticated.value) {
+                                        logout()
+                                        _snackbar.value = SessionEndedMessage
+                                    }
+                                } else if (!it.isCancellation() && it !is SessionExpiredException) {
+                                    _snackbar.value = it.readableMessage(
+                                        "We couldn't load your profile. Check your connection and try again.",
+                                    )
+                                }
                             }
                     }
                 }
@@ -584,7 +640,7 @@ class AppViewModel(
                 .onSuccess {
                     _isAuthenticated.value = true
                     _isGuestMode.value = false
-                    _me.value = loadMeWithAvatarFallback()
+                    loadProfileAfterSignIn()
                     loadAfterAuth()
                     registerPushIfAvailable()
                     AnalyticsService.track("login_completed")
@@ -616,7 +672,7 @@ class AppViewModel(
                 } else {
                     _isAuthenticated.value = true
                     _isGuestMode.value = false
-                    _me.value = loadMeWithAvatarFallback()
+                    loadProfileAfterSignIn()
                     loadAfterAuth()
                     registerPushIfAvailable()
                     onSuccess(false)
@@ -626,6 +682,24 @@ class AppViewModel(
             }
             _bootstrapping.value = false
         }
+    }
+
+    /**
+     * Loads the profile straight after signing in or up. The tokens are already saved, so a
+     * profile that does not load (no connection, say) never undoes the sign-in and never
+     * escapes as a crash: the user stays signed in, is told to check their connection, and
+     * the profile is loaded again when the app next comes to the front (refreshOnForeground).
+     */
+    private suspend fun loadProfileAfterSignIn() {
+        runCatching { loadMeWithAvatarFallback() }
+            .onSuccess { _me.value = it }
+            .onFailure {
+                if (!it.isCancellation() && it !is SessionExpiredException) {
+                    _snackbar.value = it.readableMessage(
+                        "We couldn't load your profile. Check your connection and try again.",
+                    )
+                }
+            }
     }
 
     fun forgotPassword(email: String) {
@@ -679,6 +753,8 @@ class AppViewModel(
             _notificationPreferences.value = defaultNotificationPreferences
             _pendingBookingFocus.value = null
             _pendingHostTab.value = null
+            _pendingHostOngoingBookings.value = false
+            _tripProgressWasVisible.value = false
             pendingAnnouncements = emptyList()
             _activeAnnouncement.value = null
             loadCars()
@@ -2072,6 +2148,16 @@ class AppViewModel(
         _pendingHostTab.value = tab
     }
 
+    /** Opens the host Bookings tab on its Ongoing segment (the Home "cars out now" card). */
+    fun requestHostOngoingBookings() {
+        _pendingHostOngoingBookings.value = true
+        _pendingHostTab.value = HostMainTab.BOOKINGS
+    }
+
+    fun consumePendingHostOngoingBookings() {
+        _pendingHostOngoingBookings.value = false
+    }
+
     fun requestMainTab(tab: MainTab) {
         _pendingMainTab.value = tab
     }
@@ -2704,6 +2790,10 @@ private fun Throwable.readableMessage(fallback: String): String {
     // OkHttp/IO/DNS/TLS/timeout, kotlinx SerializationException, cancellation, or a raw
     // Vercel/gateway HTML body — carries developer-facing text and must NEVER surface.
     if (isCancellation()) return fallback
+    // Our own session errors: their text is written for the user (see SessionStore).
+    if (this is SessionExpiredException) return SessionEndedMessage
+    if (this is AccessTokenRejectedException) return SessionExpiredTryAgainMessage
+    if (this is SessionRefreshUnavailableException) return "Check your connection and try again."
     val http = this as? HttpException ?: return fallback
     val body = http.response()?.errorBody()?.string()?.trim().orEmpty()
     return extractApiMessage(body) ?: fallback
@@ -2716,6 +2806,8 @@ private fun Throwable.readableMessage(fallback: String): String {
  */
 private fun extractApiMessage(body: String): String? {
     if (body.isBlank() || body.startsWith("<")) return null
+    // Token wording such as `"exp" claim timestamp check failed` is never shown as it is.
+    if (isExpiredTokenMessage(body)) return SessionExpiredTryAgainMessage
     val raw = Regex("\"message\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"")
         .find(body)?.groupValues?.getOrNull(1) ?: return null
     val decoded = raw.replace("\\\"", "\"").replace("\\n", " ").replace("\\/", "/").trim()
