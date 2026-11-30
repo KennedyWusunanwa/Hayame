@@ -1,18 +1,19 @@
 # Hayame app icon
 
-One icon for both apps: the car mark alone, centred at 80% of the tile width at its native aspect
-ratio, on a deep glossy blue (#1E7FE8 → #0B4CC6 → #051C6E with a glass sheen across the top). The car has a
-white-to-ice gradient, a specular highlight, a soft halo and a faint floor reflection. Everything is
-generated from the master logo in `public/logo-white.png` by `make-icons.swift`, so the two platforms
-never drift apart.
+One icon for both apps, in the plain style current app icons share: the car mark alone, in flat
+white, centred at 78% of the tile width on brand blue (#2794E8 at the top to #0F77CB at the bottom,
+around the brand's #1484D9). Nothing else is on the tile: no shine, glow or reflection. The mark is
+drawn slightly heavier than the master logo so it holds up at icon size. Everything is generated
+from the master logo in `public/logo-white.png` by `make-icons.swift`, so the two platforms never
+drift apart.
 
 ## What ships where
 
 | Platform | Asset | Notes |
 | --- | --- | --- |
-| iOS 26+ | `HayameIOS/HayameIOS/AppIcon.icon` | Icon Composer package: gradient fill plus the `car` glass layer over a `glow` + `sheen` group. iOS renders it in Liquid Glass and derives the dark, clear and tinted appearances itself. |
-| iOS 17/18 | `HayameIOS/HayameIOS/Assets.xcassets/AppIcon.appiconset` | Glossy fallback at every required size, same composition. |
-| Android 8+ | `android-native/.../mipmap-*/ic_launcher_foreground.png`, `_monochrome.png`, `drawable/ic_launcher_background.xml` | Adaptive icon: gradient background drawable, glossy car foreground sized for the 66 dp safe zone, monochrome layer for themed icons (Android 13+). |
+| iOS 26+ | `HayameIOS/HayameIOS/AppIcon.icon` | Icon Composer package: brand-blue fill plus one `car` glass layer. iOS renders it in Liquid Glass and derives the dark, clear and tinted appearances itself. |
+| iOS 17/18 | `HayameIOS/HayameIOS/Assets.xcassets/AppIcon.appiconset` | Flat fallback at every required size, same composition. |
+| Android 8+ | `android-native/.../mipmap-*/ic_launcher_foreground.png`, `_monochrome.png`, `drawable/ic_launcher_background.xml` | Adaptive icon: brand-blue background drawable, flat white car foreground sized for the 66 dp safe zone, monochrome layer for themed icons (Android 13+). |
 | Android (legacy) | `mipmap-*/ic_launcher.png`, `ic_launcher_round.png` | Not used on minSdk 26 devices, regenerated for consistency. |
 | Stores | `app-store-1024.png`, `play-store-512.png` | Full-bleed marketing icons. |
 
@@ -42,7 +43,7 @@ swiftc -O -o /tmp/make-icons design/icons/make-icons.swift
 /tmp/make-icons "$(pwd)"
 ```
 
-Then rebuild both apps. To tweak the composition edit the `fraction` / `adaptiveFraction` values in
-`make-icons.swift` (car width as a share of the tile) or the colours and gloss stops in
-`fillGlossyBackground` and `drawGlossyCar`. Open `AppIcon.icon` in Icon Composer (bundled with Xcode 26) to adjust
-glass settings such as translucency, specular and shadow per layer.
+Then rebuild both apps. To tweak the composition edit `carFraction` / `wordFraction` in
+`make-icons.swift` (each mark's width as a share of the tile), the `heavier:` values (how much
+weight is added to the strokes) or the two blues in `blueTop` / `blueBottom`. Open `AppIcon.icon`
+in Icon Composer (bundled with Xcode 26) to adjust glass settings per layer.
