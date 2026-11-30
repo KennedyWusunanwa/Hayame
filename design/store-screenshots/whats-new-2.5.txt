@@ -11,6 +11,7 @@ Hosting
 - A new Ongoing tab in Bookings shows the cars that are out now. It opens first whenever a car is out.
 
 Fixes
+- Swiping through a car's photos is smooth and always lands on a whole photo. Photos still loading show the Hayame logo instead of a blank space.
 - Profile photos now upload reliably, even after the app has been open for a long time.
 - Fixed a case where the app could sign you out after saving your profile.
 - A weak connection no longer signs you out.

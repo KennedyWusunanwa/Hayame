@@ -15,6 +15,12 @@ import androidx.compose.runtime.key
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.asPaddingValues
 import com.hayame.app.ui.components.HayameRefreshBox
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.unit.IntSize
+import com.hayame.app.ui.components.GalleryPhoto
+import com.hayame.app.ui.components.GalleryPreloadEffect
+import com.hayame.app.ui.components.rememberHayameLogoMask
 import com.hayame.app.ui.components.coachTarget
 import com.hayame.app.ui.components.CoachTour
 import com.hayame.app.ui.components.CoachStep
@@ -3848,7 +3854,6 @@ fun CarDetailScreen(
                 }
 
                 var showGallery by rememberSaveable(car.id) { mutableStateOf(false) }
-                var selectedImageIndex by rememberSaveable(car.id) { mutableStateOf(0) }
                 var startDate by remember(car.id) { mutableStateOf(earliestPickupDate()) }
                 var endDate by remember(car.id) { mutableStateOf(earliestPickupDate().plusDays(car.minimumTripDays.toLong())) }
                 var blockedBookingDates by remember(car.id) { mutableStateOf<Set<LocalDate>>(emptySet()) }
@@ -3924,14 +3929,9 @@ fun CarDetailScreen(
                 }
                 val outsideSurcharge = if (outsideListingRegion) outsideRegionFee else 0
                 val coroutineScope = rememberCoroutineScope()
-                val pagerState = rememberPagerState(
-                    initialPage = selectedImageIndex.coerceIn(0, galleryItems.lastIndex),
-                    pageCount = { galleryItems.size },
-                )
-
-                LaunchedEffect(pagerState.currentPage) {
-                    selectedImageIndex = pagerState.currentPage
-                }
+                // The pager keeps (and restores) its own page. Its page is not read here: doing so
+                // rebuilt this whole screen halfway through every photo swipe.
+                val pagerState = rememberPagerState(pageCount = { galleryItems.size })
 
                 LaunchedEffect(car.id, bookingDraft) {
                     val draft = bookingDraft?.takeIf { it.carId == car.id } ?: return@LaunchedEffect
@@ -4205,7 +4205,6 @@ fun CarDetailScreen(
                                     DetailHeroGallery(
                                         pagerState = pagerState,
                                         images = galleryItems,
-                                        selectedIndex = selectedImageIndex,
                                         onTap = { if (imageUrls.isNotEmpty()) showGallery = true },
                                     )
                                 }
@@ -4708,7 +4707,7 @@ fun CarDetailScreen(
                     if (showGallery && imageUrls.isNotEmpty()) {
                         FullScreenPhotoGallery(
                             imageUrls = imageUrls,
-                            initialPage = selectedImageIndex,
+                            initialPage = pagerState.currentPage,
                             onDismiss = { showGallery = false },
                         )
                     }
@@ -5143,31 +5142,43 @@ private fun FullScreenPhotoGallery(
         initialPage = initialPage.coerceIn(0, imageUrls.lastIndex),
         pageCount = { imageUrls.size },
     )
+    // Fullscreen is a deliberate zoom — request a higher-res variant than
+    // the card size the URL was originally resolved at.
+    val fullResUrls = remember(imageUrls) {
+        imageUrls.map { url ->
+            RemoteImageUrlResolver.transformed(RemoteImageUrlResolver.originalUrl(url), width = 1400) ?: url
+        }
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
-        Box(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color.Black),
         ) {
+            // Photos are decoded for the space they fill, not larger.
+            val photoSizePx = IntSize(constraints.maxWidth, constraints.maxHeight)
+            GalleryPreloadEffect(pagerState = pagerState, urls = fullResUrls, sizePx = photoSizePx, crop = false)
             HorizontalPager(
                 state = pagerState,
                 modifier = Modifier.fillMaxSize(),
+                // The neighbours are composed, and so loading, before a swipe reaches them.
+                beyondViewportPageCount = 1,
+                key = { page -> fullResUrls.getOrNull(page) ?: page },
             ) { page ->
-                // Fullscreen is a deliberate zoom — request a higher-res variant than
-                // the card size the URL was originally resolved at.
-                val fullResUrl = RemoteImageUrlResolver.transformed(
-                    RemoteImageUrlResolver.originalUrl(imageUrls[page]),
-                    width = 1400,
-                )
-                AsyncImage(
-                    model = fullResUrl,
-                    contentDescription = null,
+                val photoUrl = fullResUrls.getOrNull(page) ?: return@HorizontalPager
+                // The watermark below is the placeholder's logo here, so only the wheel is added.
+                GalleryPhoto(
+                    url = photoUrl,
+                    sizePx = photoSizePx,
+                    crop = false,
                     modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Fit,
+                    background = Color.Black,
+                    showLogo = false,
+                    logoWidth = 150.dp,
                 )
             }
 
@@ -5201,14 +5212,16 @@ private fun FullScreenPhotoGallery(
             }
 
             // Brand watermark — white Hayame logo, centered over the image at low opacity.
+            // While a photo loads it is also the placeholder's logo, with the wheel under it.
             Image(
-                painter = painterResource(id = R.drawable.hayame_logo_white),
+                bitmap = rememberHayameLogoMask(),
                 contentDescription = null,
                 contentScale = ContentScale.Fit,
+                colorFilter = ColorFilter.tint(Color.White),
+                alpha = 0.16f,
                 modifier = Modifier
                     .align(Alignment.Center)
-                    .width(150.dp)
-                    .alpha(0.16f),
+                    .width(150.dp),
             )
         }
     }
@@ -9676,22 +9689,32 @@ internal fun matchesHomeCategory(carType: String?, category: String): Boolean {
 private fun DetailHeroGallery(
     pagerState: androidx.compose.foundation.pager.PagerState,
     images: List<String>,
-    selectedIndex: Int,
     onTap: () -> Unit,
 ) {
     val colors = LocalHayameColors.current
+    val density = LocalDensity.current
+    val screenWidthDp = LocalConfiguration.current.screenWidthDp
+    // Photos are decoded for the space they fill (screen width by the hero height), not larger.
+    val photoSizePx = remember(density, screenWidthDp) {
+        with(density) { IntSize(screenWidthDp.dp.roundToPx(), 380.dp.roundToPx()) }
+    }
+    GalleryPreloadEffect(pagerState = pagerState, urls = images, sizePx = photoSizePx, crop = true)
     Box(modifier = Modifier.fillMaxWidth().height(380.dp)) {
         HorizontalPager(
             state = pagerState,
             modifier = Modifier.fillMaxSize().clickable(onClick = onTap),
+            // The neighbours are composed, and so loading, before a swipe reaches them.
+            beyondViewportPageCount = 1,
+            // Keyed by photo, so pages keep their place when the full photo list arrives.
+            key = { page -> images.getOrNull(page) ?: page },
         ) { page ->
-            val imageUrl = images[page]
+            val imageUrl = images.getOrNull(page) ?: return@HorizontalPager
             if (imageUrl.isBlank()) {
                 Box(modifier = Modifier.fillMaxSize().background(colors.brandLight), contentAlignment = Alignment.Center) {
                     Icon(Icons.Outlined.DirectionsCar, contentDescription = null, tint = colors.brandBlue, modifier = Modifier.size(44.dp))
                 }
             } else {
-                AsyncImage(model = imageUrl, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                GalleryPhoto(url = imageUrl, sizePx = photoSizePx, crop = true, modifier = Modifier.fillMaxSize())
             }
         }
         // Keeps the floating controls legible over bright photos.
@@ -9707,8 +9730,9 @@ private fun DetailHeroGallery(
                 color = colors.cardBackground.copy(alpha = 0.92f),
                 modifier = Modifier.align(Alignment.BottomStart).padding(16.dp),
             ) {
+                // The page is read here, so a swipe redraws this label and nothing else.
                 Text(
-                    "${selectedIndex + 1} of ${images.size}",
+                    "${pagerState.currentPage + 1} of ${images.size}",
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,

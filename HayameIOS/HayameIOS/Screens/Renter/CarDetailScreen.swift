@@ -13,7 +13,6 @@ struct CarDetailScreen: View {
     @Environment(\.dismiss) private var dismiss
     let seedCar: Car
 
-    @State private var selectedImageIndex = 0
     @State private var startDate = earliestPickupDay()
     @State private var endDate = bookingAddingDays(1, to: earliestPickupDay())
     @State private var blockedBookingDates: Set<Date> = []
@@ -26,7 +25,6 @@ struct CarDetailScreen: View {
     @State private var reviewStatusMessage: String?
     @State private var showReviewComposer = false
     @State private var showBookingSheet = false
-    @State private var showGallery = false
     @State private var showLocationEditor = false
     @State private var authGateMessage = ""
     @State private var showAuthGateAlert = false
@@ -340,9 +338,6 @@ struct CarDetailScreen: View {
             ListingShareSheet(payload: payload)
                 .presentationDetents([.medium, .large])
         }
-        .fullScreenCover(isPresented: $showGallery) {
-            CarImageGalleryFullScreen(images: galleryImages, selectedIndex: $selectedImageIndex)
-        }
         .task(id: seedCar.id) {
             AnalyticsService.shared.track(AnalyticsEvent.carView, [
                 "car_id": seedCar.id,
@@ -424,40 +419,10 @@ struct CarDetailScreen: View {
 
     // MARK: Hero
 
+    /// The photos at the top. A view of its own, with its own state, so that
+    /// swiping between photos never redraws the rest of this (large) page.
     private var heroGallery: some View {
-        ZStack(alignment: .bottomLeading) {
-            TabView(selection: $selectedImageIndex) {
-                ForEach(Array(galleryImages.enumerated()), id: \.offset) { idx, image in
-                    NetworkOrFallbackImage(urlString: image, targetSize: CGSize(width: 1300, height: 900))
-                        .frame(height: heroHeight)
-                        .frame(maxWidth: .infinity)
-                        .clipped()
-                        .tag(idx)
-                }
-            }
-            .tabViewStyle(.page(indexDisplayMode: .never))
-            .frame(height: heroHeight)
-            .onTapGesture { showGallery = true }
-
-            // Keeps the floating controls legible over bright photos.
-            LinearGradient(colors: [.black.opacity(0.38), .clear], startPoint: .top, endPoint: .center)
-                .frame(height: heroHeight)
-                .allowsHitTesting(false)
-
-            if galleryImages.count > 1 {
-                Text("\(selectedImageIndex + 1) of \(galleryImages.count)")
-                    .font(.hayame(size: 12, weight: .bold))
-                    .foregroundStyle(HayameTheme.brandNavy)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .padding(16)
-                    .contentTransition(.numericText())
-                    .animation(HayameMotion.snappy, value: selectedImageIndex)
-            }
-        }
-        .frame(height: heroHeight)
-        .clipped()
+        CarHeroGallery(images: galleryImages, height: heroHeight)
     }
 
     private var floatingControls: some View {
@@ -1550,4 +1515,208 @@ private struct TripLocationSheet: View {
 private struct DetailHeroBottomKey: PreferenceKey {
     static var defaultValue: CGFloat = .infinity
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
+}
+
+// MARK: - Photo gallery
+
+/// The car page's photos and the full-screen viewer share these.
+enum CarPhotoGallery {
+    /// The size every gallery photo is asked for, in points. One size for the car
+    /// page and the full-screen viewer, so a photo already seen opens at once.
+    static let photoSize = CGSize(width: 660, height: 440)
+
+    static var photoPixelSize: CGSize {
+        let scale = UIScreen.main.scale
+        return CGSize(width: photoSize.width * scale, height: photoSize.height * scale)
+    }
+}
+
+/// What shows while a photo is still loading: the Hayame logo, faint, with a
+/// loading wheel under it. Never a blank, blurred or half-drawn picture.
+struct PhotoLoadingPlaceholder: View {
+    var failed = false
+    var onDark = false
+
+    /// Held back for a moment, so a photo that is already on the phone never flashes it.
+    @State private var visible = false
+
+    private var tint: Color { onDark ? .white : HayameTheme.brandBlue }
+
+    var body: some View {
+        ZStack {
+            (onDark ? Color.black : HayameTheme.brandLight)
+            VStack(spacing: 14) {
+                Image("hayame_logo_white")
+                    .renderingMode(.template)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 132)
+                    .foregroundStyle(tint.opacity(onDark ? 0.22 : 0.2))
+                if failed {
+                    Text("Photo unavailable")
+                        .font(.hayame(size: 12, weight: .semibold))
+                        .foregroundStyle(tint.opacity(0.6))
+                } else {
+                    ProgressView()
+                        .tint(tint.opacity(0.8))
+                }
+            }
+            .opacity(visible || failed ? 1 : 0)
+        }
+        .task {
+            try? await Task.sleep(nanoseconds: 140_000_000)
+            withAnimation(.easeOut(duration: 0.2)) { visible = true }
+        }
+        .accessibilityLabel(failed ? "Photo unavailable" : "Loading photo")
+    }
+}
+
+/// One photo in the gallery. It shows the placeholder until the whole photo is
+/// ready, then fades the photo in.
+struct GalleryPhoto: View {
+    let urlString: String
+    var fit = false
+    var onDark = false
+
+    @State private var image: UIImage?
+    @State private var failed = false
+
+    var body: some View {
+        // The photo is an overlay, so its own size can never change the page's layout mid-swipe.
+        (onDark ? Color.black : HayameTheme.brandLight)
+            .overlay {
+                if let image {
+                    Image(uiImage: image)
+                        .resizable()
+                        .aspectRatio(contentMode: fit ? .fit : .fill)
+                        .transition(.opacity)
+                } else {
+                    PhotoLoadingPlaceholder(failed: failed, onDark: onDark)
+                }
+            }
+            .clipped()
+            .task(id: urlString) { await load() }
+    }
+
+    private func load() async {
+        failed = false
+        guard let url = RemoteImageURLResolver.resolve(urlString) else {
+            image = nil
+            failed = true
+            return
+        }
+        #if DEBUG
+        // `-HAYAME_HOLD_PHOTOS` keeps gallery photos loading, to look at the placeholder.
+        if ProcessInfo.processInfo.arguments.contains("-HAYAME_HOLD_PHOTOS") {
+            try? await Task.sleep(nanoseconds: 60_000_000_000)
+        }
+        #endif
+        let started = Date()
+        let loaded = await RemoteImagePipeline.shared.loadImage(from: url, targetPixelSize: CarPhotoGallery.photoPixelSize)
+        guard !Task.isCancelled else { return }
+        if let loaded {
+            // Already on the phone: show it straight away. Otherwise fade it in over the placeholder.
+            if Date().timeIntervalSince(started) < 0.08 {
+                image = loaded
+            } else {
+                withAnimation(.easeOut(duration: 0.22)) { image = loaded }
+            }
+        } else {
+            image = nil
+            failed = true
+        }
+    }
+}
+
+/// Photos swiped sideways, one at a time. It always settles on a whole photo,
+/// and it fetches the next photos ahead of the finger.
+struct CarPhotoPager: View {
+    let images: [String]
+    @Binding var index: Int
+    var fit = false
+    var onDark = false
+
+    @State private var position: Int?
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            LazyHStack(spacing: 0) {
+                ForEach(Array(images.enumerated()), id: \.offset) { idx, image in
+                    GalleryPhoto(urlString: image, fit: fit, onDark: onDark)
+                        .containerRelativeFrame([.horizontal, .vertical])
+                        .id(idx)
+                }
+            }
+            .scrollTargetLayout()
+        }
+        .scrollTargetBehavior(.paging)
+        .scrollPosition(id: $position)
+        .onAppear {
+            if position == nil { position = min(max(index, 0), max(images.count - 1, 0)) }
+            preload(around: index)
+        }
+        .onChange(of: position) { _, value in
+            guard let value, value != index else { return }
+            index = value
+            preload(around: value)
+        }
+        .onChange(of: index) { _, value in
+            if position != value { position = value }
+        }
+        .onChange(of: images) { _, _ in
+            preload(around: index)
+        }
+    }
+
+    /// Fetches the photos either side of the one in view, so the next swipe lands on a ready photo.
+    private func preload(around current: Int) {
+        let urls = [current + 1, current + 2, current - 1]
+            .filter { images.indices.contains($0) }
+            .compactMap { RemoteImageURLResolver.resolve(images[$0]) }
+        guard !urls.isEmpty else { return }
+        let size = CarPhotoGallery.photoPixelSize
+        Task {
+            await RemoteImagePipeline.shared.prefetch(urls: urls, limit: 3, targetPixelSize: size, maxConcurrent: 2)
+        }
+    }
+}
+
+/// The photos at the top of the car page: swipe between them, tap for full screen.
+struct CarHeroGallery: View {
+    let images: [String]
+    let height: CGFloat
+
+    @State private var index = 0
+    @State private var showFullScreen = false
+
+    var body: some View {
+        ZStack(alignment: .bottomLeading) {
+            CarPhotoPager(images: images, index: $index)
+                .frame(height: height)
+                .onTapGesture { showFullScreen = true }
+
+            // Keeps the floating controls legible over bright photos.
+            LinearGradient(colors: [.black.opacity(0.38), .clear], startPoint: .top, endPoint: .center)
+                .frame(height: height)
+                .allowsHitTesting(false)
+
+            if images.count > 1 {
+                Text("\(min(index + 1, images.count)) of \(images.count)")
+                    .font(.hayame(size: 12, weight: .bold))
+                    .foregroundStyle(HayameTheme.brandNavy)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .padding(16)
+                    .contentTransition(.numericText())
+                    .animation(HayameMotion.snappy, value: index)
+                    .allowsHitTesting(false)
+            }
+        }
+        .frame(height: height)
+        .clipped()
+        .fullScreenCover(isPresented: $showFullScreen) {
+            CarImageGalleryFullScreen(images: images, selectedIndex: $index)
+        }
+    }
 }
