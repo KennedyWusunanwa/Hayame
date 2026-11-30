@@ -25,7 +25,7 @@ struct RenterTabShell: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            if isWide && !HayameScreenshotMode.hidesTabBar {
+            if isWide {
                 HayameSideRail(selection: $appState.renterTab, items: renterTabItems)
                     .transition(.move(edge: .leading).combined(with: .opacity))
             }
@@ -650,7 +650,9 @@ struct RenterHomeScreen: View {
             // Hold the skeleton until the FIRST location attempt finishes (success
             // or failure). Gating on isResolvingLocation alone left a gap before
             // the request kicks off, flashing the generic first-5 "near you" cars.
-            !locationManager.didResolveLocation
+            // It is held for a few seconds at most: an unanswered permission prompt or a
+            // position that never comes must not leave the row as placeholders for good.
+            !locationManager.didResolveLocation && !locationManager.gaveUpWaiting
     }
 
     private var availableCategories: [String] {
@@ -958,7 +960,11 @@ struct RenterHomeScreen: View {
         }
         .onAppear {
             #if DEBUG
-            if AppState.isScreenshotMode { return }
+            if AppState.isScreenshotMode {
+                // Screenshots never ask for a position: show the cars straight away.
+                locationManager.gaveUpWaiting = true
+                return
+            }
             #endif
             locationManager.requestIfNeeded()
         }

@@ -17,6 +17,8 @@
 // Outputs: design/store-screenshots/app-store-6.9-inch/*.png (1320 x 2868, large iPhone slot)
 //          design/store-screenshots/app-store-6.3-inch/*.png (1206 x 2622, medium iPhone slot)
 //          design/store-screenshots/play-store/*.png (1080 x 1920, phone)
+//          design/store-screenshots/app-store-duo/*.png (1398 x 2034, iPhone Duo: 01-08 the closed
+//            front screen from captures-duo/, 09-10 the opened screen drawn across two screenshots)
 //          design/store-screenshots/app-store-page/header.png         (3840 x 1646, 21:9)
 //          design/store-screenshots/app-store-page/search-results.png (3840 x 2560, 3:2)
 //          design/store-screenshots/play-store/feature-graphic.png     (1024 x 500)
@@ -114,7 +116,36 @@ struct Step {
     let capture: String
     /// The part of the capture to magnify, as fractions of the full capture.
     let focus: CGRect
+    /// Where the capture lives, and how much of its top is the status bar to trim off.
+    var folder: String = "captures"
+    var statusBar: CGFloat = statusBarFraction
 }
+
+/// iPhone Duo, closed: the same story on the outer screen (1398 x 2034). Its status sits in a
+/// strip down the trailing edge, so nothing is trimmed from the top.
+let duoSteps: [Step] = [
+    Step(file: "02-find-your-next-ride",
+         lineOne: "Find your", lineTwo: "next ride.", detail: "Search by city, car type or host.",
+         capture: "home", focus: CGRect(x: 0.04, y: 0.292, width: 0.79, height: 0.085), folder: "captures-duo", statusBar: 0),
+    Step(file: "03-book-in-minutes",
+         lineOne: "Book in", lineTwo: "minutes.", detail: "Pick your dates. See the price as you go.",
+         capture: "booking-dates", focus: CGRect(x: 0.035, y: 0.352, width: 0.745, height: 0.08), folder: "captures-duo", statusBar: 0),
+    Step(file: "04-pay-safely",
+         lineOne: "Pay safely", lineTwo: "in the app.", detail: "Mobile Money or card, all in one checkout.",
+         capture: "booking-pay", focus: CGRect(x: 0.035, y: 0.408, width: 0.755, height: 0.262), folder: "captures-duo", statusBar: 0),
+    Step(file: "05-every-trip-on-track",
+         lineOne: "Every trip,", lineTwo: "on track.", detail: "Dates, pickup and status in one place.",
+         capture: "trips", focus: CGRect(x: 0.035, y: 0.245, width: 0.755, height: 0.348), folder: "captures-duo", statusBar: 0),
+    Step(file: "06-chat-with-your-host",
+         lineOne: "Chat with", lineTwo: "your host.", detail: "Agree on pickup before you set off.",
+         capture: "chat", focus: CGRect(x: 0.195, y: 0.262, width: 0.62, height: 0.072), folder: "captures-duo", statusBar: 0),
+    Step(file: "07-your-car-your-income",
+         lineOne: "Your car.", lineTwo: "Your income.", detail: "List your car and earn when it's free.",
+         capture: "host-earnings", focus: CGRect(x: 0.035, y: 0.138, width: 0.755, height: 0.21), folder: "captures-duo", statusBar: 0),
+    Step(file: "08-your-car-your-rules",
+         lineOne: "Your car.", lineTwo: "Your rules.", detail: "Set a minimum trip and where it can go.",
+         capture: "listing-pricing", focus: CGRect(x: 0.07, y: 0.602, width: 0.68, height: 0.24), folder: "captures-duo", statusBar: 0),
+]
 
 let steps: [Step] = [
     Step(file: "02-find-your-next-ride",
@@ -168,11 +199,12 @@ struct ScreenWithFocus: View {
     let capture: CGImage
     let focus: CGRect
     let m: Metrics
+    var statusBarShare: CGFloat = statusBarFraction
 
     var body: some View {
         let captureW = CGFloat(capture.width)
         let captureH = CGFloat(capture.height)
-        let statusBar = captureH * statusBarFraction
+        let statusBar = captureH * statusBarShare
         let screen = capture.cropping(to: CGRect(x: 0, y: Int(statusBar), width: capture.width, height: Int(captureH - statusBar)))!
         let scale = m.cardWidth / captureW
         let corner = 6 * m.u
@@ -233,7 +265,7 @@ struct StepScreenshot: View {
     let m: Metrics
 
     var body: some View {
-        let capture = loadImage(base.appendingPathComponent("captures/\(step.capture).png"))
+        let capture = loadImage(base.appendingPathComponent("\(step.folder)/\(step.capture).png"))
 
         ZStack(alignment: .top) {
             PortraitScene(m: m)
@@ -259,9 +291,81 @@ struct StepScreenshot: View {
             }
             .frame(width: m.w * 0.88)
 
-            ScreenWithFocus(capture: capture, focus: step.focus, m: m)
+            ScreenWithFocus(capture: capture, focus: step.focus, m: m, statusBarShare: step.statusBar)
         }
         .frame(width: m.w, height: m.h)
+        .clipped()
+    }
+}
+
+/// iPhone Duo, opened: one picture drawn across the last two screenshots, so that side by side
+/// in the App Store they show the whole inner screen. The seam between the two screenshots is
+/// the phone's fold.
+struct DuoOpenPanorama: View {
+    /// One screenshot's size; the panorama is twice as wide.
+    let shot: CGSize
+    let capture: CGImage
+    let left: (lineOne: String, lineTwo: String, detail: String)
+    let right: (lineOne: String, lineTwo: String, detail: String)
+
+    var body: some View {
+        let m = Metrics(w: shot.width, h: shot.height)
+        let full = Metrics(w: shot.width * 2, h: shot.height)
+        let u = m.u
+        // The whole screen stays in view: fitted between the headline and the bottom.
+        let top = m.cardTop
+        let screenH = shot.height - top - 9 * u
+        let screenW = screenH * CGFloat(capture.width) / CGFloat(capture.height)
+        let bezel = 1.5 * u
+        let corner = 5.5 * u
+
+        ZStack(alignment: .topLeading) {
+            PortraitScene(m: full)
+
+            ForEach(0..<2, id: \.self) { side in
+                let copy = side == 0 ? left : right
+                VStack(spacing: 0) {
+                    VStack(spacing: -m.headlineSize * 0.3) {
+                        Text(copy.lineOne).foregroundStyle(Color.white)
+                        Text(copy.lineTwo).foregroundStyle(SceneColor.accentText)
+                    }
+                    .font(manrope("ExtraBold", m.headlineSize))
+                    .tracking(-m.headlineSize * 0.012)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .padding(.top, m.headlineTop)
+
+                    Text(copy.detail)
+                        .font(manrope("SemiBold", m.detailSize))
+                        .foregroundStyle(SceneColor.detailText)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                        .padding(.top, 1.6 * u)
+                }
+                .frame(width: shot.width * 0.88)
+                .frame(width: shot.width)
+                .offset(x: CGFloat(side) * shot.width)
+            }
+
+            // The opened phone: a dark edge, the screen, and the fold down the middle.
+            ZStack {
+                RoundedRectangle(cornerRadius: corner + bezel, style: .continuous)
+                    .fill(Color(hex: 0x0B1220))
+                Image(decorative: capture, scale: 1)
+                    .resizable()
+                    .interpolation(.high)
+                    .frame(width: screenW, height: screenH)
+                    .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
+                Rectangle()
+                    .fill(Color.black.opacity(0.10))
+                    .frame(width: max(2, 0.18 * u), height: screenH)
+            }
+            .frame(width: screenW + bezel * 2, height: screenH + bezel * 2)
+            .shadow(color: Color.black.opacity(0.28), radius: 3 * u, x: 0, y: 1.4 * u)
+            .offset(x: shot.width - (screenW + bezel * 2) / 2, y: top - bezel)
+        }
+        .frame(width: shot.width * 2, height: shot.height, alignment: .topLeading)
         .clipped()
     }
 }
@@ -819,6 +923,31 @@ MainActor.assumeIsolated {
         render(ExplainedScreenshot(size: target.size), size: target.size, to: folder.appendingPathComponent("01-hayame-explained.png"))
         for step in steps {
             render(StepScreenshot(step: step, m: m), size: target.size, to: folder.appendingPathComponent("\(step.file).png"))
+        }
+    }
+
+    // iPhone Duo: eight screenshots of the closed front screen, then the opened screen drawn
+    // across the last two (App Store Connect takes 1398 x 2034 for the Duo).
+    do {
+        let size = CGSize(width: 1398, height: 2034)
+        let folder = base.appendingPathComponent("app-store-duo")
+        try? FileManager.default.removeItem(at: folder)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let m = Metrics(w: size.width, h: size.height)
+        render(ExplainedScreenshot(size: size), size: size, to: folder.appendingPathComponent("01-hayame-explained.png"))
+        for step in duoSteps {
+            render(StepScreenshot(step: step, m: m), size: size, to: folder.appendingPathComponent("\(step.file).png"))
+        }
+        let open = DuoOpenPanorama(
+            shot: size,
+            capture: loadImage(base.appendingPathComponent("captures-duo/open-car-detail.png")),
+            left: ("Open it up.", "See more.", "The car fills one side of the big screen."),
+            right: ("Book on", "the other side.", "Dates, price and Book now, always in view.")
+        )
+        let wide = snapshot(open, size: CGSize(width: size.width * 2, height: size.height))
+        for (index, name) in ["09-open-it-up", "10-book-on-the-other-side"].enumerated() {
+            let half = wide.cropping(to: CGRect(x: CGFloat(index) * size.width, y: 0, width: size.width, height: size.height))!
+            render(Image(decorative: half, scale: 1), size: size, to: folder.appendingPathComponent("\(name).png"))
         }
     }
 

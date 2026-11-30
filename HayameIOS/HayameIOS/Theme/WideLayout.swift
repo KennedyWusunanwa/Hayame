@@ -63,17 +63,73 @@ struct HayameAdaptiveGrid<Content: View>: View {
     }
 }
 
+// MARK: - The fold (iPhone Duo)
+//
+// The Duo's inner display has a fold down its middle. The system reports it to a view as a
+// "division" region. Two-pane layouts put their seam on it, so that no photo, card or button
+// lies across the crease; everything else reads the fold only to keep clear of it.
+
+/// Where the fold crosses a view, in that view's own coordinates.
+struct HayameFold: Equatable {
+    /// The strip the fold takes up (it can be zero wide when the phone lies flat).
+    var frame: CGRect
+    /// Top to bottom (the phone held like a book) or side to side (turned on its side).
+    var isVertical: Bool { frame.height >= frame.width }
+}
+
+extension GeometryProxy {
+    /// The fold, when it crosses this view well inside its edges. Nil on every display without one:
+    /// other iPhones, the Duo's outer display, and iOS before 27.1.
+    var hayameFold: HayameFold? {
+        if let test = HayameFoldTesting.fold(in: self) { return test }
+        guard #available(iOS 27.1, *) else { return nil }
+        for region in reservedRegions(kind: .division, options: [.includeInactive]) {
+            let frame = region.frame
+            let fold = HayameFold(frame: frame)
+            let inside = fold.isVertical
+                ? frame.midX > 120 && frame.midX < size.width - 120
+                : frame.midY > 120 && frame.midY < size.height - 120
+            if inside { return fold }
+        }
+        return nil
+    }
+}
+
+/// A stand-in fold for simulators that have none: launch with `-HAYAME_FAKE_FOLD` (DEBUG only)
+/// and the middle of the window is treated as the fold.
+enum HayameFoldTesting {
+    static let isOn: Bool = {
+        #if DEBUG
+        return ProcessInfo.processInfo.arguments.contains("-HAYAME_FAKE_FOLD")
+        #else
+        return false
+        #endif
+    }()
+
+    static func fold(in proxy: GeometryProxy) -> HayameFold? {
+        guard isOn else { return nil }
+        let global = proxy.frame(in: .global)
+        guard let window = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first else { return nil }
+        let x = window.bounds.midX - global.minX
+        guard x > 120, x < proxy.size.width - 120 else { return nil }
+        return HayameFold(frame: CGRect(x: x - 6, y: 0, width: 12, height: proxy.size.height))
+    }
+}
+
 /// Two panes side by side: a flexible primary pane and a secondary pane. Used
 /// for the big-screen layouts (car page and booking panel, conversations and
 /// chat, filters and results). Both panes stay in the tree whatever the width;
 /// on a narrow screen the caller shows one stacked layout instead.
+///
+/// On a display with a fold the seam goes on the fold, whatever `split` asks for:
+/// one pane on each half, nothing on the crease.
 struct HayameTwoPane<Primary: View, Secondary: View>: View {
     enum Split {
         /// The secondary pane is this wide; the primary takes the rest.
         case secondary(CGFloat)
         /// The secondary pane is this wide and sits on the leading side.
         case leading(CGFloat)
-        /// Half and half: on a foldable this puts the seam on the fold.
+        /// Half and half.
         case half
     }
 
@@ -87,23 +143,48 @@ struct HayameTwoPane<Primary: View, Secondary: View>: View {
         GeometryReader { proxy in
             let width = proxy.size.width
             HStack(alignment: .top, spacing: 0) {
-                switch split {
-                case .secondary(let side):
-                    primary().frame(width: max(0, width - side - spacing))
-                    seam
-                    secondary().frame(width: side)
-                case .leading(let side):
-                    secondary().frame(width: side)
-                    seam
-                    primary().frame(width: max(0, width - side - spacing))
-                case .half:
-                    primary().frame(width: max(0, (width - spacing) / 2))
-                    seam
-                    secondary().frame(width: max(0, (width - spacing) / 2))
+                if let fold = proxy.hayameFold, fold.isVertical {
+                    // The fold decides: leading pane up to it, trailing pane after it.
+                    let gap = max(fold.frame.width, showsDivider ? 1 : 0)
+                    let leadingWidth = max(0, fold.frame.midX - gap / 2)
+                    let trailingWidth = max(0, width - fold.frame.midX - gap / 2)
+                    if case .leading = split {
+                        secondary().frame(width: leadingWidth)
+                        foldSeam(gap)
+                        primary().frame(width: trailingWidth)
+                    } else {
+                        primary().frame(width: leadingWidth)
+                        foldSeam(gap)
+                        secondary().frame(width: trailingWidth)
+                    }
+                } else {
+                    switch split {
+                    case .secondary(let side):
+                        primary().frame(width: max(0, width - side - spacing))
+                        seam
+                        secondary().frame(width: side)
+                    case .leading(let side):
+                        secondary().frame(width: side)
+                        seam
+                        primary().frame(width: max(0, width - side - spacing))
+                    case .half:
+                        primary().frame(width: max(0, (width - spacing) / 2))
+                        seam
+                        secondary().frame(width: max(0, (width - spacing) / 2))
+                    }
                 }
             }
             .frame(width: width, height: proxy.size.height, alignment: .topLeading)
         }
+    }
+
+    /// The strip over the fold: a hairline down its middle, nothing else.
+    private func foldSeam(_ gap: CGFloat) -> some View {
+        Rectangle()
+            .fill(showsDivider ? HayameTheme.cardStroke : .clear)
+            .frame(width: showsDivider ? 1 : 0)
+            .frame(width: gap)
+            .frame(maxHeight: .infinity)
     }
 
     @ViewBuilder
