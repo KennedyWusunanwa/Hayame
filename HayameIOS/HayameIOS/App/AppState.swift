@@ -533,6 +533,12 @@ final class AppState: ObservableObject {
                 value.startDate = Calendar.current.date(byAdding: .hour, value: -30, to: .now) ?? .now
                 value.endDate = Calendar.current.date(byAdding: .hour, value: 55, to: .now) ?? .now
             }
+            // `-HAYAME_TRIPS_OUT_NOW` adds a second trip in progress, to show the swipe between trips.
+            if index == 1, args.contains("-HAYAME_TRIPS_OUT_NOW") {
+                value.status = .confirmed
+                value.startDate = Calendar.current.date(byAdding: .hour, value: -70, to: .now) ?? .now
+                value.endDate = Calendar.current.date(byAdding: .hour, value: 20, to: .now) ?? .now
+            }
             if index == 0, args.contains("-HAYAME_SHOW_CAR_RECEIVED") || args.contains("-HAYAME_CAR_RECEIVED_DONE") {
                 value.startDate = Calendar.current.date(byAdding: .hour, value: -2, to: .now) ?? .now
                 if args.contains("-HAYAME_CAR_RECEIVED_DONE") {

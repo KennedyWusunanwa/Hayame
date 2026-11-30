@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { addDays, format } from "date-fns";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { DateInput } from "@/components/ui/date-input";
 import { friendlyError } from "@/lib/client-errors";
 import { earliestPickupDate } from "@/lib/utils";
 
@@ -57,19 +57,17 @@ export function AvailabilityPreview({ carId, minNights = 1 }: Props) {
         Availability preview
       </p>
       <div className="grid grid-cols-2 gap-2">
-        <div>
+        <div className="min-w-0">
           <label className="text-xs font-semibold text-gray-700">Start</label>
-          <Input
-            type="date"
+          <DateInput
             value={startDate}
             min={firstPickup}
             onChange={(e) => setStartDate(e.target.value)}
           />
         </div>
-        <div>
+        <div className="min-w-0">
           <label className="text-xs font-semibold text-gray-700">End</label>
-          <Input
-            type="date"
+          <DateInput
             value={endDate}
             min={startDate}
             onChange={(e) => setEndDate(e.target.value)}

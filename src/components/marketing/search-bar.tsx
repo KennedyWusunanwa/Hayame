@@ -4,6 +4,7 @@ import { useEffect, useId, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ChevronDown, Search, SlidersHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { DateInput } from "@/components/ui/date-input";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import {
@@ -254,9 +255,8 @@ export function HeroSearchBar() {
                     <label htmlFor={id("m-start")} className="text-sm font-semibold text-gray-800">
                       Pick-up date
                     </label>
-                    <Input
+                    <DateInput
                       id={id("m-start")}
-                      type="date"
                       value={startDate}
                       min={minDate}
                       className="min-w-0"
@@ -267,9 +267,8 @@ export function HeroSearchBar() {
                     <label htmlFor={id("m-end")} className="text-sm font-semibold text-gray-800">
                       Return date
                     </label>
-                    <Input
+                    <DateInput
                       id={id("m-end")}
-                      type="date"
                       value={endDate}
                       min={startDate || minDate}
                       className="min-w-0"

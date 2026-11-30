@@ -3,7 +3,7 @@
 import { useMemo } from "react";
 import { addDays, format } from "date-fns";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { DateInput } from "@/components/ui/date-input";
 import { calculateNights } from "@/lib/utils";
 
 type Props = {
@@ -53,12 +53,11 @@ export function DateRangePicker({
   return (
     <div className="space-y-3">
       <div className="grid grid-cols-2 gap-3">
-        <div>
+        <div className="min-w-0">
           <label className="text-xs font-semibold text-gray-700">
             Start date
           </label>
-          <Input
-            type="date"
+          <DateInput
             value={startDate ?? ""}
             min={earliestStart}
             onChange={(e) =>
@@ -91,12 +90,11 @@ export function DateRangePicker({
             }
           />
         </div>
-        <div>
+        <div className="min-w-0">
           <label className="text-xs font-semibold text-gray-700">
             End date
           </label>
-          <Input
-            type="date"
+          <DateInput
             value={endDate ?? ""}
             min={
               startDate

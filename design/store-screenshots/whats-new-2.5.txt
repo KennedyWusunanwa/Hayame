@@ -3,6 +3,7 @@ Hayame 2.5: What's New (paste into App Store Connect > What's New in This Versio
 See your trip at a glance
 - Home now shows how far through your trip you are, with a bar and the time left before the car is due back.
 - Hosts see every car they have out, and who has it, right on Home.
+- More than one trip? Swipe between them.
 - Dates are written out, like "Thu, 26 Nov", so there is no working out which day it is.
 - Prefer a quieter Home? Switch it off in Settings.
 
