@@ -8,6 +8,9 @@ final class HomeLocationManager: NSObject, ObservableObject, CLLocationManagerDe
     @Published var regionName: String?
     @Published var isResolvingLocation = false
     @Published var didResolveLocation = false
+    /// True once Home has waited long enough for a first position and should show cars anyway.
+    /// It never goes back to false: the screen is held back once, at most.
+    @Published var gaveUpWaiting = false
 
     override init() {
         super.init()
@@ -15,20 +18,35 @@ final class HomeLocationManager: NSObject, ObservableObject, CLLocationManagerDe
         manager.desiredAccuracy = kCLLocationAccuracyThreeKilometers
     }
 
+    /// How long Home waits for a first position before it shows cars anyway. Without this a
+    /// permission prompt left unanswered, or a position that never arrives, kept the
+    /// "Near you" row as grey placeholders for good.
+    private static let patience: TimeInterval = 4
+
     func requestIfNeeded() {
         switch manager.authorizationStatus {
         case .notDetermined:
             isResolvingLocation = true
             didResolveLocation = false
             manager.requestWhenInUseAuthorization()
+            giveUpWaitingSoon()
         case .authorizedWhenInUse, .authorizedAlways:
             isResolvingLocation = true
             didResolveLocation = false
             manager.requestLocation()
+            giveUpWaitingSoon()
         default:
             isResolvingLocation = false
             didResolveLocation = true
             break
+        }
+    }
+
+    /// Stops holding the screen back. A position that arrives later still updates the row.
+    private func giveUpWaitingSoon() {
+        guard !gaveUpWaiting else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.patience) { [weak self] in
+            self?.gaveUpWaiting = true
         }
     }
 
@@ -88,6 +106,7 @@ final class HomeLocationManager: NSObject, ObservableObject, CLLocationManagerDe
             isResolvingLocation = true
             didResolveLocation = false
             manager.requestLocation()
+            giveUpWaitingSoon()
         } else if manager.authorizationStatus == .denied ||
                     manager.authorizationStatus == .restricted {
             isResolvingLocation = false

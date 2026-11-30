@@ -73,7 +73,7 @@ struct HostTabShell: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            if isWide && !appState.listingEditorActive && !HayameScreenshotMode.hidesTabBar {
+            if isWide && !appState.listingEditorActive {
                 HayameSideRail(selection: $appState.hostTab, items: hostTabItems)
                     .transition(.move(edge: .leading).combined(with: .opacity))
             }
