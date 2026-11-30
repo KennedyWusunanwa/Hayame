@@ -10,6 +10,7 @@ import UIKit
 
 struct MoreScreen: View {
     @EnvironmentObject private var appState: AppState
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @Binding var requestedRoute: MoreRoute?
     @State private var activeMoreRoute: MoreRoute?
     @State private var showSettings = false
@@ -21,57 +22,80 @@ struct MoreScreen: View {
 
     private var isAdmin: Bool { appState.currentUser.role == .admin }
 
+    /// The iPhone Duo's inner display (or any wide screen): the account on the
+    /// left, settings and help on the right, instead of one stretched column.
+    private var isWide: Bool { sizeClass == .regular }
+
+    private var sectionsLayout: AnyLayout {
+        isWide
+            ? AnyLayout(WideSectionsLayout())
+            : AnyLayout(VStackLayout(alignment: .leading, spacing: 18))
+    }
+
     var body: some View {
         ScrollView(showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 18) {
+            sectionsLayout {
                 header
+                    .wideColumn(.span)
 
                 if appState.isAuthenticated {
                     if isProfileLoading {
                         MoreHeroSkeleton()
                             .transition(.opacity)
+                            .wideColumn(.leading)
                     } else {
                         profileHero
                             .coachMark("more.profile")
                             .hayameAppear(index: 0)
                             .transition(.opacity.combined(with: .scale(scale: 0.98)))
+                            .wideColumn(.leading)
                     }
                 } else {
                     guestHero
                         .coachMark("more.profile")
                         .hayameAppear(index: 0)
+                        .wideColumn(.leading)
                 }
 
                 quickActions
                     .coachMark("more.quick")
                     .coachTour(.more)
                     .hayameAppear(index: 1)
+                    .wideColumn(.leading)
 
                 if appState.isAuthenticated {
                     HayameGroupCard(title: "Identity") {
                         RenterVerificationRow()
                     }
                     .hayameAppear(index: 2)
+                    .wideColumn(.leading)
                 }
 
                 hostingCard
                     .hayameAppear(index: 2)
+                    .wideColumn(.leading)
 
                 settingsGroup
                     .hayameAppear(index: 3)
+                    .wideColumn(.trailing)
 
                 supportGroup
                     .hayameAppear(index: 4)
+                    .wideColumn(.trailing)
 
                 if isAdmin {
                     adminGroup
                         .hayameAppear(index: 5)
+                        .wideColumn(.trailing)
                 }
 
                 footer
                     .hayameAppear(index: 6)
+                    .wideColumn(.trailing)
             }
-            .padding(16)
+            .padding(HayameWide.pagePadding(isWide))
+            .frame(maxWidth: isWide ? 1100 : .infinity)
+            .frame(maxWidth: .infinity)
             .animation(HayameMotion.settle, value: isProfileLoading)
         }
         .screenshotStartsAtEnd()
@@ -364,8 +388,19 @@ struct MoreScreen: View {
 
 struct ProfileScreen: View {
     @EnvironmentObject private var appState: AppState
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var showEditProfile = false
     @State private var statsRevealed = false
+
+    /// Wide screens: the person (photo, name, numbers) on one side and their
+    /// details on the other.
+    private var isWide: Bool { sizeClass == .regular }
+
+    private var sectionsLayout: AnyLayout {
+        isWide
+            ? AnyLayout(WideSectionsLayout(leadingWidth: 360))
+            : AnyLayout(VStackLayout(spacing: 18))
+    }
 
     private var user: UserProfile { appState.currentUser }
     private var completeness: ProfileCompleteness { ProfileCompleteness(user: user) }
@@ -380,36 +415,43 @@ struct ProfileScreen: View {
 
     var body: some View {
         ScrollView(showsIndicators: false) {
-            VStack(spacing: 18) {
+            sectionsLayout {
                 if isHeaderLoading {
                     ProfileHeaderSkeleton()
+                        .wideColumn(.leading)
                 } else {
                     heroHeader
                         .hayameAppear(index: 0, offsetY: 10, scale: 0.96)
+                        .wideColumn(.leading)
                 }
 
                 statsRow
                     .hayameAppear(index: 1)
+                    .wideColumn(.leading)
 
                 if appState.isAuthenticated && completeness.fraction < 1 {
                     completenessCard
                         .hayameAppear(index: 2)
+                        .wideColumn(.leading)
                 }
 
                 detailsCard
                     .hayameAppear(index: 3)
+                    .wideColumn(.trailing)
 
                 if appState.isAuthenticated {
                     HayameGroupCard(title: "Identity") {
                         RenterVerificationRow()
                     }
                     .hayameAppear(index: 4)
+                    .wideColumn(.trailing)
                 }
 
                 HayameGroupCard(title: "Hosting") {
                     HostingSection()
                 }
                 .hayameAppear(index: 4)
+                .wideColumn(.trailing)
 
                 if appState.isAuthenticated {
                     Button(role: .destructive) {
@@ -426,9 +468,12 @@ struct ProfileScreen: View {
                     }
                     .buttonStyle(HayamePressableStyle())
                     .hayameAppear(index: 5)
+                    .wideColumn(.trailing)
                 }
             }
-            .padding(16)
+            .padding(HayameWide.pagePadding(isWide))
+            .frame(maxWidth: isWide ? 1100 : .infinity)
+            .frame(maxWidth: .infinity)
             .animation(HayameMotion.settle, value: isHeaderLoading)
             .animation(HayameMotion.settle, value: isStatsLoading)
         }
@@ -584,6 +629,7 @@ struct SettingsScreen: View {
     var highlightAppearance = false
 
     @EnvironmentObject private var appState: AppState
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @ObservedObject private var iconManager = AppIconManager.shared
     @State private var analyticsEnabled = AnalyticsService.shared.hasConsent
     @State private var glowAppearance = false
@@ -595,10 +641,20 @@ struct SettingsScreen: View {
     @State private var showTipsReplayedToast = false
     @State private var tipsToastTask: Task<Void, Never>?
 
+    /// Wide screens: the groups in two columns (one readable column when the
+    /// screen is held upright), never rows stretched across the display.
+    private var isWide: Bool { sizeClass == .regular }
+
+    private var sectionsLayout: AnyLayout {
+        isWide
+            ? AnyLayout(WideSectionsLayout())
+            : AnyLayout(VStackLayout(spacing: 18))
+    }
+
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView(showsIndicators: false) {
-                VStack(spacing: 18) {
+                sectionsLayout {
                     HayameGroupCard(title: "Account") {
                         if appState.isAuthenticated {
                             HayameActionRow(icon: "person.text.rectangle.fill", tint: HayameTheme.brandBlue, title: "Edit profile", subtitle: "Name, phone, photo and location") {
@@ -615,6 +671,7 @@ struct SettingsScreen: View {
                         }
                     }
                     .hayameAppear(index: 0)
+                    .wideColumn(.leading)
 
                     HayameGroupCard(title: "Appearance") {
                         HayameAppearanceRow()
@@ -640,6 +697,7 @@ struct SettingsScreen: View {
                     .shadow(color: HayameTheme.brandBlue.opacity(glowAppearance ? 0.34 : 0), radius: glowAppearance ? 18 : 0, x: 0, y: 0)
                     .id("appearance")
                     .hayameAppear(index: 1)
+                    .wideColumn(.leading)
 
                     HayameGroupCard(title: "Home") {
                         HayameToggleRow(
@@ -651,6 +709,7 @@ struct SettingsScreen: View {
                         )
                     }
                     .hayameAppear(index: 2)
+                    .wideColumn(.leading)
 
                     HayameGroupCard(title: "Tips") {
                         HayameToggleRow(
@@ -687,6 +746,7 @@ struct SettingsScreen: View {
                         }
                     }
                     .hayameAppear(index: 2)
+                    .wideColumn(.leading)
 
                     if appState.isAuthenticated {
                         HayameGroupCard(title: "Notifications") {
@@ -711,6 +771,7 @@ struct SettingsScreen: View {
                             ))
                         }
                         .hayameAppear(index: 2)
+                        .wideColumn(.trailing)
                     }
 
                     HayameGroupCard(title: "Privacy") {
@@ -731,11 +792,13 @@ struct SettingsScreen: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     .hayameAppear(index: 3)
+                    .wideColumn(.trailing)
 
                     HayameGroupCard(title: "Hosting") {
                         HostingSection()
                     }
                     .hayameAppear(index: 4)
+                    .wideColumn(.trailing)
 
                     HayameGroupCard(title: "About") {
                         HayameNavRow(icon: "hand.raised.fill", tint: HayameTheme.mutedText, title: "Privacy policy", subtitle: nil) {
@@ -761,6 +824,7 @@ struct SettingsScreen: View {
                         }
                     }
                     .hayameAppear(index: 5)
+                    .wideColumn(.trailing)
 
                     if appState.isAuthenticated {
                         Button(role: .destructive) {
@@ -777,13 +841,17 @@ struct SettingsScreen: View {
                         }
                         .buttonStyle(HayamePressableStyle())
                         .hayameAppear(index: 6)
+                        .wideColumn(.trailing)
 
                         DeleteAccountLink()
                             .padding(.top, -8)
                             .hayameAppear(index: 7)
+                            .wideColumn(.trailing)
                     }
                 }
-                .padding(16)
+                .padding(HayameWide.pagePadding(isWide))
+                .frame(maxWidth: isWide ? 1100 : .infinity)
+                .frame(maxWidth: .infinity)
             }
             .screenshotStartsAtEnd()
             .background(HayameTheme.pageBackground.ignoresSafeArea())
@@ -794,6 +862,7 @@ struct SettingsScreen: View {
                         title: "Tips are back on",
                         message: "Open any screen to see its tips again."
                     )
+                    .frame(maxWidth: isWide ? 520 : .infinity)
                     .padding(.horizontal, 16)
                     .padding(.bottom, 12)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -1567,5 +1636,95 @@ enum AppVersion {
         let version = info?["CFBundleShortVersionString"] as? String ?? "1.0"
         let build = info?["CFBundleVersion"] as? String ?? "1"
         return "v\(version) (\(build))"
+    }
+}
+
+// MARK: - Wide screens
+
+/// The column a section takes on a wide screen (see `WideSectionsLayout`).
+private enum WideColumn {
+    case leading, trailing, span
+}
+
+private struct WideColumnKey: LayoutValueKey {
+    static let defaultValue: WideColumn = .span
+}
+
+private extension View {
+    /// Where this section sits when the page has two columns. Ignored on a phone.
+    func wideColumn(_ column: WideColumn) -> some View {
+        layoutValue(key: WideColumnKey.self, value: column)
+    }
+}
+
+/// The More, Profile and Settings sections on a wide screen: two columns once
+/// there is room for both, otherwise one centred column at a readable width.
+/// The page swaps this in for its phone `VStackLayout` through `AnyLayout`, so
+/// the same section views stay in place when the phone is opened or closed:
+/// nothing reloads, and a screen opened from a row stays open.
+private struct WideSectionsLayout: Layout {
+    /// Two columns from this content width; below it, one column.
+    var twoColumnMinimumWidth: CGFloat = 760
+    /// The leading column's width; nil shares the space evenly.
+    var leadingWidth: CGFloat? = nil
+    var columnSpacing: CGFloat = 22
+    var spacing: CGFloat = 18
+    /// One column never grows past this.
+    var singleColumnMaxWidth: CGFloat = 720
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? singleColumnMaxWidth
+        let frames = arrange(width: width, subviews: subviews)
+        return CGSize(width: width, height: frames.map(\.maxY).max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let frames = arrange(width: bounds.width, subviews: subviews)
+        for (subview, frame) in zip(subviews, frames) {
+            subview.place(
+                at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+                proposal: ProposedViewSize(width: frame.width, height: frame.height)
+            )
+        }
+    }
+
+    private func arrange(width: CGFloat, subviews: Subviews) -> [CGRect] {
+        func height(_ subview: LayoutSubview, _ columnWidth: CGFloat) -> CGFloat {
+            subview.sizeThatFits(ProposedViewSize(width: columnWidth, height: nil)).height
+        }
+
+        guard width >= twoColumnMinimumWidth else {
+            let columnWidth = min(width, singleColumnMaxWidth)
+            let x = (width - columnWidth) / 2
+            var y: CGFloat = 0
+            return subviews.map { subview in
+                let h = height(subview, columnWidth)
+                defer { y += h + spacing }
+                return CGRect(x: x, y: y, width: columnWidth, height: h)
+            }
+        }
+
+        let leading = min(leadingWidth ?? (width - columnSpacing) / 2, width - columnSpacing - 280)
+        let trailing = width - columnSpacing - leading
+        var leadingY: CGFloat = 0
+        var trailingY: CGFloat = 0
+        return subviews.map { subview in
+            switch subview[WideColumnKey.self] {
+            case .span:
+                let y = max(leadingY, trailingY)
+                let h = height(subview, width)
+                leadingY = y + h + spacing
+                trailingY = leadingY
+                return CGRect(x: 0, y: y, width: width, height: h)
+            case .leading:
+                let h = height(subview, leading)
+                defer { leadingY += h + spacing }
+                return CGRect(x: 0, y: leadingY, width: leading, height: h)
+            case .trailing:
+                let h = height(subview, trailing)
+                defer { trailingY += h + spacing }
+                return CGRect(x: leading + columnSpacing, y: trailingY, width: trailing, height: h)
+            }
+        }
     }
 }

@@ -66,16 +66,28 @@ struct HostApplicationPendingScreen: View {
 struct HostTabShell: View {
     @EnvironmentObject private var appState: AppState
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.horizontalSizeClass) private var sizeClass
+
+    /// Wide screens (the iPhone Duo's inner display): navigation down the side.
+    private var isWide: Bool { sizeClass == .regular }
 
     var body: some View {
-        // Each tab is its own page; keying on the tab lets the outgoing page fade
-        // while the incoming one rises in, with no spring on the swap.
-        ZStack {
-            activeContent
-                .id(appState.hostTab)
-                .transition(HayameTabSwitch.transition)
+        HStack(spacing: 0) {
+            if isWide && !appState.listingEditorActive && !HayameScreenshotMode.hidesTabBar {
+                HayameSideRail(selection: $appState.hostTab, items: hostTabItems)
+                    .transition(.move(edge: .leading).combined(with: .opacity))
+            }
+            // Each tab is its own page; keying on the tab lets the outgoing page fade
+            // while the incoming one rises in, with no spring on the swap.
+            ZStack {
+                activeContent
+                    .id(appState.hostTab)
+                    .transition(HayameTabSwitch.transition)
+            }
+            .animation(HayameTabSwitch.animation, value: appState.hostTab)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .animation(HayameTabSwitch.animation, value: appState.hostTab)
+        .animation(HayameMotion.settle, value: isWide)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(HayameTheme.pageBackground.ignoresSafeArea())
         .tint(HayameTheme.brandBlue)
@@ -126,7 +138,7 @@ struct HostTabShell: View {
                 // Seasonal lights and snow, on the tab's own page only.
                 .seasonalRootDecor()
                 .safeAreaInset(edge: .bottom, spacing: 0) {
-                    if !appState.listingEditorActive && !HayameScreenshotMode.hidesTabBar {
+                    if !appState.listingEditorActive && !HayameScreenshotMode.hidesTabBar && !isWide {
                         HayameBottomTabBar(selection: $appState.hostTab, items: hostTabItems)
                     }
                 }
@@ -136,6 +148,7 @@ struct HostTabShell: View {
 
 struct HostCarsScreen: View {
     @EnvironmentObject private var appState: AppState
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var deleteTarget: Car?
     @State private var isDeleting = false
     @State private var showCreateEditor = false
@@ -144,6 +157,10 @@ struct HostCarsScreen: View {
     @State private var search = ""
 
     private var listings: [Car] { appState.hostCars }
+
+    /// Wide screens: the add button beside the title, and the listings as a
+    /// grid of cards (as many columns as fit) instead of one long list.
+    private var isWide: Bool { sizeClass == .regular }
 
     private var trimmedSearch: String {
         search.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -183,20 +200,43 @@ struct HostCarsScreen: View {
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 16) {
-                header
+                if isWide {
+                    // The add button sits beside the title, like a toolbar,
+                    // instead of a blue bar across the whole screen.
+                    HStack(alignment: .center, spacing: 20) {
+                        header
+                        addListingButton
+                            .frame(width: 280)
+                            .coachMark("hostCars.add")
+                            .coachTour(.hostCars)
+                    }
                     .hayameAppear(index: 0)
+                } else {
+                    header
+                        .hayameAppear(index: 0)
 
-                addListingButton
-                    .coachMark("hostCars.add")
-                    .coachTour(.hostCars)
-                    .hayameAppear(index: 1)
+                    addListingButton
+                        .coachMark("hostCars.add")
+                        .coachTour(.hostCars)
+                        .hayameAppear(index: 1)
+                }
 
                 if !isLoading, !listings.isEmpty {
                     HostSearchField(placeholder: "Search your cars", text: $search)
+                        .hostWideColumn(isWide, maxWidth: 520, alignment: .leading)
                         .hayameAppear(index: 2)
                 }
 
-                if isLoading {
+                if isLoading && isWide {
+                    HayameAdaptiveGrid(minimum: 380, maximum: 720, spacing: 16) {
+                        ForEach(0..<4, id: \.self) { index in
+                            HostCarRowSkeleton()
+                                .padding(.horizontal, 16)
+                                .hostGridCard()
+                                .hayameAppear(index: index + 2)
+                        }
+                    }
+                } else if isLoading {
                     VStack(spacing: 0) {
                         ForEach(0..<3, id: \.self) { index in
                             HostCarRowSkeleton()
@@ -212,6 +252,7 @@ struct HostCarsScreen: View {
                     ) {
                         appState.retryCars()
                     }
+                    .hostWideColumn(isWide, maxWidth: 560)
                     .hayameAppear(index: 2)
                 } else if listings.isEmpty {
                     HostEmptyState(
@@ -222,6 +263,7 @@ struct HostCarsScreen: View {
                     ) {
                         openCreateEditor()
                     }
+                    .hostWideColumn(isWide, maxWidth: 520)
                     .hayameAppear(index: 2)
                 } else if filteredListings.isEmpty {
                     HostEmptyState(
@@ -233,7 +275,27 @@ struct HostCarsScreen: View {
                         HayameHaptics.light()
                         withAnimation(HayameMotion.snappy) { search = "" }
                     }
+                    .hostWideColumn(isWide, maxWidth: 520)
                     .hayameAppear(index: 3)
+                } else if isWide {
+                    // Each listing becomes a card; as many columns as fit.
+                    HayameAdaptiveGrid(minimum: 380, maximum: 720, spacing: 16) {
+                        ForEach(Array(filteredListings.enumerated()), id: \.element.id) { index, car in
+                            HostCarRow(
+                                car: car,
+                                isDeleting: isDeleting && deleteTarget?.id == car.id,
+                                onOpen: { openEditor(for: car) },
+                                onPhotos: { toolTarget = .photos(car) },
+                                onAvailability: { toolTarget = .availability(car) },
+                                onDelete: { deleteTarget = car }
+                            )
+                            .padding(.horizontal, 16)
+                            .hostGridCard()
+                            .coachMark(index == 0 ? "hostCars.row" : "hostCars.row-\(car.id)")
+                            .hayameAppear(index: index + 3)
+                        }
+                    }
+                    .animation(HayameMotion.settle, value: filteredListings.map(\.id))
                 } else {
                     VStack(spacing: 0) {
                         ForEach(Array(filteredListings.enumerated()), id: \.element.id) { index, car in
@@ -255,7 +317,7 @@ struct HostCarsScreen: View {
 
                 Color.clear.frame(height: 8)
             }
-            .padding(16)
+            .padding(HayameWide.pagePadding(isWide))
         }
         .background(HayameTheme.pageBackground)
         .toolbar(.hidden, for: .navigationBar)
@@ -599,8 +661,22 @@ enum ListingEditorMode {
 struct ListingEditorScreen: View {
     @EnvironmentObject private var appState: AppState
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     let mode: ListingEditorMode
+
+    /// Wide screens: the form keeps to a readable column, and fields that
+    /// belong together (brand and model, region and city) sit side by side.
+    /// The same fields stay in place, so nothing typed is lost when the phone
+    /// is opened or closed half way through.
+    private var isWide: Bool { sizeClass == .regular }
+
+    /// Fields side by side on a wide screen, one under the other on the phone.
+    private var fieldPair: AnyLayout {
+        isWide
+            ? AnyLayout(HStackLayout(alignment: .top, spacing: 14))
+            : AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
+    }
 
     @State private var draft = ListingDraft()
     @State private var isSaving = false
@@ -803,7 +879,8 @@ struct ListingEditorScreen: View {
                     Color.clear.frame(height: 140)
                         .id(Self.bottomAnchorID)
                 }
-                .padding(16)
+                .hostWideColumn(isWide)
+                .padding(HayameWide.pagePadding(isWide))
                 .id(Self.topAnchorID)
             }
             // Every step opens at its top. The scroll position used to carry
@@ -1074,7 +1151,9 @@ struct ListingEditorScreen: View {
                 }
             }
         }
-        .padding(.horizontal, 16)
+        // Lines up with the form's column on a wide screen.
+        .hostWideColumn(isWide)
+        .padding(.horizontal, HayameWide.pagePadding(isWide))
         .padding(.top, 12)
         .padding(.bottom, 10)
         .background(HayameTheme.pageBackground)
@@ -1109,19 +1188,21 @@ struct ListingEditorScreen: View {
 
                         // Brand, Model and City are long lists: they open a
                         // sheet with a search box instead of a scrolling menu.
-                        ListingEditorPickerField(
-                            title: "Brand",
-                            selected: draft.brand.isEmpty ? "Select brand" : draft.brand
-                        ) {
-                            openPicker(.brand)
-                        }
-                        .coachMark("listing.brand")
+                        fieldPair {
+                            ListingEditorPickerField(
+                                title: "Brand",
+                                selected: draft.brand.isEmpty ? "Select brand" : draft.brand
+                            ) {
+                                openPicker(.brand)
+                            }
+                            .coachMark("listing.brand")
 
-                        ListingEditorPickerField(
-                            title: "Model",
-                            selected: draft.model.isEmpty ? "Select model" : draft.model
-                        ) {
-                            openPicker(.model)
+                            ListingEditorPickerField(
+                                title: "Model",
+                                selected: draft.model.isEmpty ? "Select model" : draft.model
+                            ) {
+                                openPicker(.model)
+                            }
                         }
 
                         ListingEditorSelectionField(
@@ -1148,29 +1229,33 @@ struct ListingEditorScreen: View {
                 )
                 ListingEditorSectionCard {
                     VStack(alignment: .leading, spacing: 16) {
-                        ListingEditorSelectionField(
-                            title: "Car type",
-                            selected: draft.carType.isEmpty ? "Select car type" : draft.carType,
-                            options: MockDataService.carTypes
-                        ) { draft.carType = $0 }
+                        fieldPair {
+                            ListingEditorSelectionField(
+                                title: "Car type",
+                                selected: draft.carType.isEmpty ? "Select car type" : draft.carType,
+                                options: MockDataService.carTypes
+                            ) { draft.carType = $0 }
 
-                        ListingEditorSelectionField(
-                            title: "Transmission",
-                            selected: draft.transmission,
-                            options: MockDataService.transmissions
-                        ) { draft.transmission = $0 }
+                            ListingEditorSelectionField(
+                                title: "Transmission",
+                                selected: draft.transmission,
+                                options: MockDataService.transmissions
+                            ) { draft.transmission = $0 }
+                        }
 
-                        ListingEditorSelectionField(
-                            title: "Fuel type",
-                            selected: draft.fuelType,
-                            options: MockDataService.fuels
-                        ) { draft.fuelType = $0 }
+                        fieldPair {
+                            ListingEditorSelectionField(
+                                title: "Fuel type",
+                                selected: draft.fuelType,
+                                options: MockDataService.fuels
+                            ) { draft.fuelType = $0 }
 
-                        ListingEditorSeatsField(
-                            title: "Seats",
-                            value: $draft.seats,
-                            range: seatRange
-                        )
+                            ListingEditorSeatsField(
+                                title: "Seats",
+                                value: $draft.seats,
+                                range: seatRange
+                            )
+                        }
 
                         ListingEditorTextArea(
                             title: "Description",
@@ -1314,28 +1399,30 @@ struct ListingEditorScreen: View {
                 )
                 ListingEditorSectionCard {
                     VStack(alignment: .leading, spacing: 16) {
-                        ListingEditorSelectionField(
-                            title: "Region",
-                            selected: draft.region.isEmpty ? "Select region" : draft.region,
-                            options: MockDataService.regionsIncluding(draft.region)
-                        ) { selection in
-                            let normalized = MockDataService.normalizedRegion(selection)
-                            if draft.region.caseInsensitiveCompare(normalized) != .orderedSame {
-                                draft.region = normalized
-                                let options = MockDataService.cities(for: normalized).filter { !$0.isEmpty }
-                                if !containsOption(draft.city, in: options) {
-                                    draft.city = options.first ?? ""
+                        fieldPair {
+                            ListingEditorSelectionField(
+                                title: "Region",
+                                selected: draft.region.isEmpty ? "Select region" : draft.region,
+                                options: MockDataService.regionsIncluding(draft.region)
+                            ) { selection in
+                                let normalized = MockDataService.normalizedRegion(selection)
+                                if draft.region.caseInsensitiveCompare(normalized) != .orderedSame {
+                                    draft.region = normalized
+                                    let options = MockDataService.cities(for: normalized).filter { !$0.isEmpty }
+                                    if !containsOption(draft.city, in: options) {
+                                        draft.city = options.first ?? ""
+                                    }
+                                } else {
+                                    draft.region = normalized
                                 }
-                            } else {
-                                draft.region = normalized
                             }
-                        }
 
-                        ListingEditorPickerField(
-                            title: "City",
-                            selected: draft.city.isEmpty ? "Select city" : draft.city
-                        ) {
-                            openPicker(.city)
+                            ListingEditorPickerField(
+                                title: "City",
+                                selected: draft.city.isEmpty ? "Select city" : draft.city
+                            ) {
+                                openPicker(.city)
+                            }
                         }
 
                         Text("We’ll use this to place the listing where guests browse nearby cars.")
@@ -1424,7 +1511,7 @@ struct ListingEditorScreen: View {
                                         }
                                     )
                             } else {
-                                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                                LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: isWide ? 3 : 2), spacing: 12) {
                                     ForEach(Array(pendingUploads.enumerated()), id: \.element.id) { index, pending in
                                         ListingEditorPendingPhotoTile(
                                             upload: pending,
@@ -1521,101 +1608,118 @@ struct ListingEditorScreen: View {
                     subtitle: "Check the full listing once, then publish with confidence."
                 )
 
-                reviewSummaryCard(
-                    title: "Basic info",
-                    step: .basicInfo,
-                    editCoachMark: "listing.reviewEdit",
-                    lines: [
-                        draft.title.isEmpty ? "Title pending" : draft.title,
-                        [draft.brand, draft.model, String(draft.year)].filter { !$0.isEmpty }.joined(separator: " • ")
-                    ]
-                )
-
-                reviewSummaryCard(
-                    title: "Vehicle details",
-                    step: .vehicleDetails,
-                    lines: [
-                        [draft.carType, draft.transmission, draft.fuelType].filter { !$0.isEmpty }.joined(separator: " • "),
-                        "\(draft.seats) seats",
-                        draft.description.isEmpty ? "Description pending" : draft.description
-                    ]
-                )
-
-                reviewSummaryCard(
-                    title: "Pricing",
-                    step: .pricing,
-                    lines: [
-                        draft.price > 0 ? "GHS \(draft.price) / day" : "Daily price pending",
-                        draft.minTripDays == 1 ? "Minimum trip: 1 day" : "Minimum trip: \(draft.minTripDays) days",
-                        !draft.allowOutsideAccra
-                            ? "Within Greater Accra only"
-                            : (draft.outsideAccraFee > 0
-                                ? "Outside Greater Accra: + GHS \(draft.outsideAccraFee) per trip"
-                                : "Trips outside Greater Accra allowed"),
-                        draft.insuranceFee > 0 ? "Insurance: GHS \(draft.insuranceFee)" : "Insurance not added",
-                        draft.depositAmount > 0 ? "Deposit: GHS \(draft.depositAmount)" : "Deposit not added"
-                    ]
-                )
-
-                reviewSummaryCard(
-                    title: "Location",
-                    step: .location,
-                    lines: [
-                        draft.region.isEmpty ? "Region pending" : draft.region,
-                        draft.city.isEmpty ? "City pending" : draft.city
-                    ]
-                )
-
-                reviewSummaryCard(
-                    title: "Features & rules",
-                    step: .featuresAndRules,
-                    lines: [
-                        draft.instantBook ? "Instant Book enabled" : "Instant Book off",
-                        draft.deliveryAvailable ? "Delivery enabled" : "Delivery off",
-                        draft.withDriver ? "Comes with a driver" : "Self-drive",
-                        draft.airConditioning ? "Air conditioning included" : "Air conditioning off",
-                        draft.cancellationPolicy
-                    ]
-                )
-
-                ListingEditorSectionCard {
-                    VStack(alignment: .leading, spacing: 12) {
-                        HStack {
-                            Text("Photos")
-                                .font(.hayame(size: 16, weight: .bold))
-                                .foregroundStyle(HayameTheme.brandNavy)
-                            Spacer()
-                            Button("Edit") {
-                                editFromReview(.photos)
-                            }
-                            .font(.hayame(size: 13, weight: .bold))
-                        }
-
-                        Text(selectedPhotosSummary)
-                            .font(.hayame(size: 13, weight: .medium))
-                            .foregroundStyle(HayameTheme.mutedText)
-
-                        if let currentCoverPreview {
-                            Image(uiImage: currentCoverPreview)
-                                .resizable()
-                                .scaledToFill()
-                                .frame(height: 180)
-                                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        } else if let existingCoverURL {
-                            CachedRemoteImage(url: existingCoverURL, targetSize: CGSize(width: 760, height: 540)) {
-                                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                    .fill(HayameTheme.brandLight)
-                            } failure: {
-                                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                    .fill(HayameTheme.brandLight)
-                            }
-                            .frame(height: 180)
-                            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        }
+                if isWide {
+                    // Two columns of summaries, so the whole listing is seen at once.
+                    LazyVGrid(
+                        columns: Array(repeating: GridItem(.flexible(), spacing: 16, alignment: .top), count: 2),
+                        alignment: .leading,
+                        spacing: 16
+                    ) {
+                        reviewCards
                     }
+                } else {
+                    reviewCards
                 }
             }
             .coachTour(.listingReview)
+        }
+    }
+
+    /// The summaries on Review, one per step, each with its own Edit.
+    @ViewBuilder
+    private var reviewCards: some View {
+        reviewSummaryCard(
+            title: "Basic info",
+            step: .basicInfo,
+            editCoachMark: "listing.reviewEdit",
+            lines: [
+                draft.title.isEmpty ? "Title pending" : draft.title,
+                [draft.brand, draft.model, String(draft.year)].filter { !$0.isEmpty }.joined(separator: " • ")
+            ]
+        )
+
+        reviewSummaryCard(
+            title: "Vehicle details",
+            step: .vehicleDetails,
+            lines: [
+                [draft.carType, draft.transmission, draft.fuelType].filter { !$0.isEmpty }.joined(separator: " • "),
+                "\(draft.seats) seats",
+                draft.description.isEmpty ? "Description pending" : draft.description
+            ]
+        )
+
+        reviewSummaryCard(
+            title: "Pricing",
+            step: .pricing,
+            lines: [
+                draft.price > 0 ? "GHS \(draft.price) / day" : "Daily price pending",
+                draft.minTripDays == 1 ? "Minimum trip: 1 day" : "Minimum trip: \(draft.minTripDays) days",
+                !draft.allowOutsideAccra
+                    ? "Within Greater Accra only"
+                    : (draft.outsideAccraFee > 0
+                        ? "Outside Greater Accra: + GHS \(draft.outsideAccraFee) per trip"
+                        : "Trips outside Greater Accra allowed"),
+                draft.insuranceFee > 0 ? "Insurance: GHS \(draft.insuranceFee)" : "Insurance not added",
+                draft.depositAmount > 0 ? "Deposit: GHS \(draft.depositAmount)" : "Deposit not added"
+            ]
+        )
+
+        reviewSummaryCard(
+            title: "Location",
+            step: .location,
+            lines: [
+                draft.region.isEmpty ? "Region pending" : draft.region,
+                draft.city.isEmpty ? "City pending" : draft.city
+            ]
+        )
+
+        reviewSummaryCard(
+            title: "Features & rules",
+            step: .featuresAndRules,
+            lines: [
+                draft.instantBook ? "Instant Book enabled" : "Instant Book off",
+                draft.deliveryAvailable ? "Delivery enabled" : "Delivery off",
+                draft.withDriver ? "Comes with a driver" : "Self-drive",
+                draft.airConditioning ? "Air conditioning included" : "Air conditioning off",
+                draft.cancellationPolicy
+            ]
+        )
+
+        ListingEditorSectionCard {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Text("Photos")
+                        .font(.hayame(size: 16, weight: .bold))
+                        .foregroundStyle(HayameTheme.brandNavy)
+                    Spacer()
+                    Button("Edit") {
+                        editFromReview(.photos)
+                    }
+                    .font(.hayame(size: 13, weight: .bold))
+                }
+
+                Text(selectedPhotosSummary)
+                    .font(.hayame(size: 13, weight: .medium))
+                    .foregroundStyle(HayameTheme.mutedText)
+
+                if let currentCoverPreview {
+                    Image(uiImage: currentCoverPreview)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(height: 180)
+                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                } else if let existingCoverURL {
+                    CachedRemoteImage(url: existingCoverURL, targetSize: CGSize(width: 760, height: 540)) {
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .fill(HayameTheme.brandLight)
+                    } failure: {
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .fill(HayameTheme.brandLight)
+                    }
+                    .frame(height: 180)
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                }
+            }
         }
     }
 
@@ -3126,6 +3230,11 @@ private struct ListingEditorBottomBar: View {
     let onBack: () -> Void
     let onPrimary: () -> Void
 
+    @Environment(\.horizontalSizeClass) private var sizeClass
+
+    /// Wide screens: the buttons line up with the form's column above them.
+    private var isWide: Bool { sizeClass == .regular }
+
     /// An error wins over a notice; both sit above the buttons so they are in
     /// view wherever the page is scrolled.
     private var banner: (text: String, color: Color)? {
@@ -3143,7 +3252,8 @@ private struct ListingEditorBottomBar: View {
             }
             buttons
         }
-        .padding(.horizontal, 16)
+        .hostWideColumn(isWide)
+        .padding(.horizontal, HayameWide.pagePadding(isWide))
         .padding(.top, 12)
         .padding(.bottom, 8)
         .background {
@@ -3418,6 +3528,7 @@ private struct KeyboardDismissTapView: UIViewRepresentable {
 
 struct HostBookingsScreen: View {
     @EnvironmentObject private var appState: AppState
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var segment: HostBookingsSegment = .requests
     @State private var didPickOpeningSegment = false
     @State private var highlightedBookingID: String?
@@ -3425,6 +3536,10 @@ struct HostBookingsScreen: View {
     @State private var decisionsInFlight: [String: Bool] = [:]
     /// bookingID → approved? for a short confirmation stamp after the server accepts it.
     @State private var recentDecisions: [String: Bool] = [:]
+
+    /// Wide screens: the booking cards in a grid, as many columns as fit, with
+    /// the segment switch kept to a comfortable width.
+    private var isWide: Bool { sizeClass == .regular }
 
     private var requests: [Booking] {
         appState.hostBookings
@@ -3494,7 +3609,14 @@ struct HostBookingsScreen: View {
                     header
                         .hayameAppear(index: 0)
 
-                    if isLoading {
+                    if isLoading && isWide {
+                        HayameAdaptiveGrid(minimum: 400, maximum: 720, spacing: 16) {
+                            ForEach(0..<4, id: \.self) { index in
+                                HostBookingCardSkeleton()
+                                    .hayameAppear(index: index + 1)
+                            }
+                        }
+                    } else if isLoading {
                         HostBookingCardSkeleton()
                             .hayameAppear(index: 1)
                         HostBookingCardSkeleton()
@@ -3507,6 +3629,7 @@ struct HostBookingsScreen: View {
                         ) {
                             appState.retryBookings()
                         }
+                        .hostWideColumn(isWide, maxWidth: 560)
                         .hayameAppear(index: 1)
                     } else {
                         HostBookingsSegmentControl(
@@ -3521,6 +3644,9 @@ struct HostBookingsScreen: View {
                         )
                         .coachMark("hostBookings.segment")
                         .coachTour(.hostBookings)
+                        // Four segments read best at about phone width, not
+                        // stretched across the whole display.
+                        .hostWideColumn(isWide, maxWidth: 560, alignment: .leading)
                         .hayameAppear(index: 1)
 
                         ZStack(alignment: .top) {
@@ -3533,7 +3659,7 @@ struct HostBookingsScreen: View {
 
                     Color.clear.frame(height: 8)
                 }
-                .padding(16)
+                .padding(HayameWide.pagePadding(isWide))
             }
             .background(HayameTheme.pageBackground)
             .toolbar(.hidden, for: .navigationBar)
@@ -3611,26 +3737,37 @@ struct HostBookingsScreen: View {
                     message: emptyMessage,
                     systemImage: emptyIcon
                 )
+                .hostWideColumn(isWide, maxWidth: 520)
                 .hayameAppear(index: 0)
+            } else if isWide {
+                HayameAdaptiveGrid(minimum: 400, maximum: 720, spacing: 16) {
+                    ForEach(Array(list.enumerated()), id: \.element.id) { index, booking in
+                        bookingCard(booking, index: index)
+                    }
+                }
             } else {
                 ForEach(Array(list.enumerated()), id: \.element.id) { index, booking in
-                    let canAct = booking.status == .awaitingHost && booking.paymentStatus == .paid
-                    HostBookingCard(
-                        booking: booking,
-                        car: appState.hostCars.first { $0.id == booking.carID },
-                        canAct: canAct,
-                        inFlight: decisionsInFlight[booking.id],
-                        decided: recentDecisions[booking.id],
-                        isHighlighted: highlightedBookingID == booking.id,
-                        onMessage: { message(booking) },
-                        onApprove: { decide(booking, approve: true) },
-                        onReject: { decide(booking, approve: false) }
-                    )
-                    .hayameAppear(index: index)
-                    .id(booking.id)
+                    bookingCard(booking, index: index)
                 }
             }
         }
+    }
+
+    private func bookingCard(_ booking: Booking, index: Int) -> some View {
+        let canAct = booking.status == .awaitingHost && booking.paymentStatus == .paid
+        return HostBookingCard(
+            booking: booking,
+            car: appState.hostCars.first { $0.id == booking.carID },
+            canAct: canAct,
+            inFlight: decisionsInFlight[booking.id],
+            decided: recentDecisions[booking.id],
+            isHighlighted: highlightedBookingID == booking.id,
+            onMessage: { message(booking) },
+            onApprove: { decide(booking, approve: true) },
+            onReject: { decide(booking, approve: false) }
+        )
+        .hayameAppear(index: index)
+        .id(booking.id)
     }
 
     private var emptyTitle: String {
@@ -4216,8 +4353,13 @@ private struct HostDecisionStamp: View {
 
 struct HostEarningsScreen: View {
     @EnvironmentObject private var appState: AppState
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var revealed = false
     @State private var showPayoutDetails = false
+
+    /// Wide screens: the tiles in one band, then the chart and month list
+    /// beside where the host gets paid.
+    private var isWide: Bool { sizeClass == .regular }
 
     private let earningStatuses: Set<BookingStatus> = [.awaitingHost, .confirmed, .completed]
 
@@ -4277,13 +4419,18 @@ struct HostEarningsScreen: View {
     }
 
     var body: some View {
+        GeometryReader { geometry in
+            // Two columns once the space allows it; otherwise one.
+            let twoColumns = isWide && geometry.size.width >= 860
+            let contentWidth = max(0, geometry.size.width - HayameWide.pagePadding(isWide) * 2)
+
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 16) {
                 header
                     .hayameAppear(index: 0)
 
                 if isLoading {
-                    HostEarningsSkeleton()
+                    HostEarningsSkeleton(isWide: isWide)
                         .hayameAppear(index: 1)
                 } else if case .error(let message) = appState.bookingsLoadState, appState.hostBookings.isEmpty {
                     ErrorStateCard(
@@ -4293,7 +4440,37 @@ struct HostEarningsScreen: View {
                     ) {
                         appState.retryBookings()
                     }
+                    .hostWideColumn(isWide, maxWidth: 560)
                     .hayameAppear(index: 1)
+                } else if twoColumns {
+                    statTiles
+                        .coachTour(.hostEarnings)
+                        .hayameAppear(index: 1)
+
+                    // The trend and the month list on the left; where the host
+                    // gets paid, and what has been sent, at the side.
+                    HStack(alignment: .top, spacing: 18) {
+                        VStack(alignment: .leading, spacing: 16) {
+                            trendCard(chartHeight: 220)
+                                .coachMark("hostEarnings.trend")
+                                .hayameAppear(index: 3)
+
+                            payoutHistory
+                                .hayameAppear(index: 5)
+                        }
+
+                        VStack(alignment: .leading, spacing: 16) {
+                            payoutMethodCard
+                                .coachMark("hostPayouts.method")
+                                .hayameAppear(index: 2)
+
+                            if let payouts, !payouts.payouts.isEmpty {
+                                paymentsToYou(payouts.payouts)
+                                    .hayameAppear(index: 4)
+                            }
+                        }
+                        .frame(width: min(400, contentWidth * 0.38))
+                    }
                 } else {
                     statTiles
                         .coachTour(.hostEarnings)
@@ -4303,7 +4480,7 @@ struct HostEarningsScreen: View {
                         .coachMark("hostPayouts.method")
                         .hayameAppear(index: 2)
 
-                    trendCard
+                    trendCard(chartHeight: 176)
                         .coachMark("hostEarnings.trend")
                         .hayameAppear(index: 3)
 
@@ -4318,7 +4495,8 @@ struct HostEarningsScreen: View {
 
                 Color.clear.frame(height: 8)
             }
-            .padding(16)
+            .padding(HayameWide.pagePadding(isWide))
+        }
         }
         .background(HayameTheme.pageBackground)
         .toolbar(.hidden, for: .navigationBar)
@@ -4443,7 +4621,96 @@ struct HostEarningsScreen: View {
         .animation(HayameMotion.snappy, value: appState.isSyncingRemote)
     }
 
+    @ViewBuilder
     private var statTiles: some View {
+        if isWide {
+            wideStatTiles
+        } else {
+            compactStatTiles
+        }
+    }
+
+    /// One band of three equal columns: "this month" standing tall on the
+    /// left, the other figures in a two-by-two block beside it.
+    private var wideStatTiles: some View {
+        HStack(alignment: .top, spacing: 10) {
+            HostEarningTile(
+                title: "This month",
+                value: HostMoney.format(thisMonth),
+                placeholder: "GHS 0",
+                systemImage: "calendar",
+                tint: .white,
+                prominent: true,
+                fillsHeight: true,
+                revealed: revealed
+            )
+            .coachMark("hostEarnings.month")
+
+            if let payouts {
+                VStack(spacing: 10) {
+                    HostEarningTile(
+                        title: "Total earned",
+                        value: HostMoney.format(Int(payouts.totals.earned.rounded())),
+                        placeholder: "GHS 0",
+                        systemImage: "cedisign.circle.fill",
+                        tint: HayameTheme.brandBlue,
+                        revealed: revealed
+                    )
+                    .coachMark("hostPayouts.earned")
+                    HostEarningTile(
+                        title: "Waiting to be paid",
+                        value: HostMoney.format(Int((payouts.totals.ready + payouts.totals.inProgress + payouts.totals.onHold).rounded())),
+                        placeholder: "GHS 0",
+                        systemImage: "hourglass",
+                        tint: HayameTheme.warning,
+                        revealed: revealed
+                    )
+                    .coachMark("hostPayouts.waiting")
+                }
+                VStack(spacing: 10) {
+                    HostEarningTile(
+                        title: "Paid to you",
+                        value: HostMoney.format(Int(payouts.totals.paidOut.rounded())),
+                        placeholder: "GHS 0",
+                        systemImage: "checkmark.circle.fill",
+                        tint: HayameTheme.success,
+                        revealed: revealed
+                    )
+                    HostEarningTile(
+                        title: "Held until pick-up",
+                        value: HostMoney.format(Int(payouts.totals.upcoming.rounded())),
+                        placeholder: "GHS 0",
+                        systemImage: "calendar.badge.clock",
+                        tint: HayameTheme.brandBlue,
+                        revealed: revealed
+                    )
+                }
+            } else {
+                HostEarningTile(
+                    title: "Total earned",
+                    value: HostMoney.format(totalEarned),
+                    placeholder: "GHS 0",
+                    systemImage: "cedisign.circle.fill",
+                    tint: HayameTheme.brandBlue,
+                    fillsHeight: true,
+                    revealed: revealed
+                )
+                HostEarningTile(
+                    title: "Pending approval",
+                    value: HostMoney.format(pendingPayout),
+                    placeholder: "GHS 0",
+                    systemImage: "hourglass",
+                    tint: HayameTheme.warning,
+                    fillsHeight: true,
+                    revealed: revealed
+                )
+            }
+        }
+        // Lets "this month" stretch to the height of the block beside it.
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var compactStatTiles: some View {
         VStack(spacing: 10) {
             HostEarningTile(
                 title: "This month",
@@ -4517,7 +4784,7 @@ struct HostEarningsScreen: View {
         }
     }
 
-    private var trendCard: some View {
+    private func trendCard(chartHeight: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -4541,7 +4808,7 @@ struct HostEarningsScreen: View {
 
             if hasEarnings {
                 HostEarningsChart(series: monthlySeries, revealed: revealed)
-                    .frame(height: 176)
+                    .frame(height: chartHeight)
                 HStack(spacing: 14) {
                     HostLegendDot(color: HayameTheme.brandBlue, label: "Paid")
                     HostLegendDot(color: HayameTheme.warning, label: "Awaiting approval")
@@ -4592,6 +4859,8 @@ private struct HostEarningTile: View {
     let systemImage: String
     let tint: Color
     var prominent = false
+    /// In the wide band: stretch to the row's height, figure at the bottom.
+    var fillsHeight = false
     let revealed: Bool
 
     var body: some View {
@@ -4607,6 +4876,9 @@ private struct HostEarningTile: View {
                     )
                 Spacer()
             }
+            if fillsHeight {
+                Spacer(minLength: 0)
+            }
             Text(revealed ? value : placeholder)
                 .font(.hayame(size: prominent ? 32 : 22, weight: .bold))
                 .foregroundStyle(prominent ? .white : HayameTheme.brandNavy)
@@ -4619,7 +4891,7 @@ private struct HostEarningTile: View {
                 .foregroundStyle(prominent ? .white.opacity(0.82) : HayameTheme.mutedText)
                 .lineLimit(1)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: fillsHeight ? .infinity : nil, alignment: .leading)
         .padding(16)
         .background(prominent ? HayameTheme.heroStart : HayameTheme.cardBackground)
         .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
@@ -4721,7 +4993,35 @@ private struct HostPayoutRow: View {
 }
 
 private struct HostEarningsSkeleton: View {
+    var isWide = false
+
     var body: some View {
+        if isWide {
+            wideBody
+        } else {
+            compactBody
+        }
+    }
+
+    /// The wide band of tiles, then the chart beside the payout card.
+    private var wideBody: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 10) {
+                SkeletonBlock(height: 218, cornerRadius: 20)
+                VStack(spacing: 10) {
+                    SkeletonBlock(height: 104, cornerRadius: 20)
+                    SkeletonBlock(height: 104, cornerRadius: 20)
+                }
+                VStack(spacing: 10) {
+                    SkeletonBlock(height: 104, cornerRadius: 20)
+                    SkeletonBlock(height: 104, cornerRadius: 20)
+                }
+            }
+            SkeletonBlock(height: 250, cornerRadius: 22)
+        }
+    }
+
+    private var compactBody: some View {
         VStack(spacing: 10) {
             SkeletonBlock(height: 118, cornerRadius: 20)
             HStack(spacing: 10) {
@@ -4804,7 +5104,11 @@ struct HostFavoritesScreen: View {
 /// is nothing to show yet.
 struct HostReviewsScreen: View {
     @EnvironmentObject private var appState: AppState
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var revealed = false
+
+    /// Wide screens: the rating summary at the side, the reviews beside it.
+    private var isWide: Bool { sizeClass == .regular }
 
     private var reviews: [Review] {
         appState.hostReviews.sorted { $0.createdAt > $1.createdAt }
@@ -4825,6 +5129,10 @@ struct HostReviewsScreen: View {
     }
 
     var body: some View {
+        GeometryReader { geometry in
+            // Side by side once the space allows it; otherwise one column.
+            let twoColumns = isWide && geometry.size.width >= 860
+
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 18) {
                 VStack(alignment: .leading, spacing: 3) {
@@ -4839,29 +5147,32 @@ struct HostReviewsScreen: View {
 
                 if reviews.isEmpty {
                     emptyState
+                        .hostWideColumn(isWide, maxWidth: 560)
                         .hayameAppear(index: 1)
+                } else if twoColumns {
+                    HStack(alignment: .top, spacing: 28) {
+                        summaryCard
+                            .frame(width: 340)
+                            .hayameAppear(index: 1)
+
+                        reviewList
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                 } else {
                     summaryCard
+                        // A wide screen held upright: the star bars keep a
+                        // readable length instead of spanning the display.
+                        .hostWideColumn(isWide, maxWidth: 520, alignment: .leading)
                         .hayameAppear(index: 1)
 
-                    VStack(spacing: 0) {
-                        ForEach(Array(reviews.enumerated()), id: \.element.id) { index, review in
-                            HostReviewRow(review: review)
-                                .hayameAppear(index: min(index, 8) + 2)
-                            if index < reviews.count - 1 {
-                                Rectangle()
-                                    .fill(HayameTheme.cardStroke)
-                                    .frame(height: 1)
-                                    .padding(.leading, 58)
-                            }
-                        }
-                    }
+                    reviewList
                 }
 
                 Color.clear.frame(height: 8)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(16)
+            .padding(HayameWide.pagePadding(isWide))
+        }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(HayameTheme.pageBackground.ignoresSafeArea())
@@ -4873,6 +5184,21 @@ struct HostReviewsScreen: View {
         .onAppear {
             withAnimation(HayameMotion.respecting(HayameMotion.gentle).delay(0.25)) {
                 revealed = true
+            }
+        }
+    }
+
+    private var reviewList: some View {
+        VStack(spacing: 0) {
+            ForEach(Array(reviews.enumerated()), id: \.element.id) { index, review in
+                HostReviewRow(review: review)
+                    .hayameAppear(index: min(index, 8) + 2)
+                if index < reviews.count - 1 {
+                    Rectangle()
+                        .fill(HayameTheme.cardStroke)
+                        .frame(height: 1)
+                        .padding(.leading, 58)
+                }
             }
         }
     }
@@ -5032,6 +5358,7 @@ private struct HostStarRow: View {
 struct HostListingPhotosScreen: View {
     @EnvironmentObject private var appState: AppState
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     let carID: String
     let carTitle: String
@@ -5047,7 +5374,12 @@ struct HostListingPhotosScreen: View {
     @State private var showFileImporter = false
     @State private var deleteTarget: CarListingPhoto?
 
-    private let columns = [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
+    /// Wide screens: a readable column with three photos across.
+    private var isWide: Bool { sizeClass == .regular }
+
+    private var columns: [GridItem] {
+        Array(repeating: GridItem(.flexible(), spacing: 12), count: isWide ? 3 : 2)
+    }
 
     private var remainingSlots: Int { max(0, maxPhotos - photos.count) }
 
@@ -5091,7 +5423,8 @@ struct HostListingPhotosScreen: View {
 
                 Color.clear.frame(height: 8)
             }
-            .padding(16)
+            .hostWideColumn(isWide)
+            .padding(HayameWide.pagePadding(isWide))
         }
         .background(HayameTheme.pageBackground.ignoresSafeArea())
         .safeAreaInset(edge: .top, spacing: 0) {
@@ -5543,6 +5876,10 @@ private func prepareListingImageForUpload(data: Data, maxBytes: Int = 4 * 1024 *
 struct HostAvailabilityEditorScreen: View {
     @EnvironmentObject private var appState: AppState
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.horizontalSizeClass) private var sizeClass
+
+    /// Wide screens: the calendar and weekly days keep to a readable column.
+    private var isWide: Bool { sizeClass == .regular }
 
     let carID: String
     let carTitle: String
@@ -5632,7 +5969,8 @@ struct HostAvailabilityEditorScreen: View {
 
                 Color.clear.frame(height: 8)
             }
-            .padding(16)
+            .hostWideColumn(isWide)
+            .padding(HayameWide.pagePadding(isWide))
         }
         .background(HayameTheme.pageBackground.ignoresSafeArea())
         .safeAreaInset(edge: .top, spacing: 0) {
@@ -6099,6 +6437,28 @@ private struct CancellationPolicyViewWrapper: View {
     }
 }
 
+// MARK: - Host big-screen helpers
+
+private extension View {
+    /// On a wide screen, caps the view at `maxWidth` and lines it up with
+    /// `alignment` (see `hayameReadableWidth`). On the phone both frames are
+    /// empty, so the compact layout is exactly what it was.
+    func hostWideColumn(_ isWide: Bool, maxWidth: CGFloat = 720, alignment: Alignment = .center) -> some View {
+        frame(maxWidth: isWide ? maxWidth : nil, alignment: .topLeading)
+            .frame(maxWidth: isWide ? .infinity : nil, alignment: alignment)
+    }
+
+    /// Card background for a row that stands on its own in a wide grid, where
+    /// the phone list separates rows with thin lines instead.
+    func hostGridCard() -> some View {
+        frame(maxWidth: .infinity, alignment: .leading)
+            .background(HayameTheme.cardBackground)
+            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(HayameTheme.cardStroke, lineWidth: 1))
+            .shadow(color: HayameTheme.cardShadow, radius: 10, x: 0, y: 4)
+    }
+}
+
 // MARK: - Host design pieces
 //
 // Shared by the host tool screens (photos, availability, listing editor) so
@@ -6113,6 +6473,11 @@ private struct HostToolHeader: View {
     var isBusy = false
     var busyText = "Saving"
     let onBack: () -> Void
+
+    @Environment(\.horizontalSizeClass) private var sizeClass
+
+    /// Wide screens: lines up with the page's readable column.
+    private var isWide: Bool { sizeClass == .regular }
 
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
@@ -6144,7 +6509,8 @@ private struct HostToolHeader: View {
                     .transition(.scale.combined(with: .opacity))
             }
         }
-        .padding(.horizontal, 16)
+        .hostWideColumn(isWide)
+        .padding(.horizontal, HayameWide.pagePadding(isWide))
         .padding(.top, 8)
         .padding(.bottom, 10)
         .background(HayameTheme.pageBackground)
@@ -6431,6 +6797,7 @@ struct HostPayoutDetailsSheet: View {
 
     @EnvironmentObject private var appState: AppState
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     @State private var kind = "mobile_money"
     @State private var providers: PayoutProvidersDTO?
@@ -6467,6 +6834,8 @@ struct HostPayoutDetailsSheet: View {
                         form
                     }
                 }
+                // If the sheet opens wide, the form keeps to a readable column.
+                .hostWideColumn(sizeClass == .regular, maxWidth: 600)
                 .padding(20)
             }
             .background(HayameTheme.pageBackground.ignoresSafeArea())

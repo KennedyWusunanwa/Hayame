@@ -12,6 +12,7 @@ struct LegalDocumentScreen: View {
     @EnvironmentObject private var appState: AppState
     @ObservedObject private var store = LegalDocumentStore.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.horizontalSizeClass) private var sizeClass
     /// Follows the phone's text size setting; the app face itself is fixed-size.
     @ScaledMetric(relativeTo: .body) private var typeScale: CGFloat = 1
 
@@ -23,6 +24,8 @@ struct LegalDocumentScreen: View {
     @State private var isLoading = false
     @State private var hasAttemptedLoad = false
     @State private var analyticsEnabled = AnalyticsService.shared.hasConsent
+    /// The page's own width, to decide whether the outline fits beside the text.
+    @State private var containerWidth: CGFloat = 0
     @FocusState private var searchFocused: Bool
 
     private enum Anchor: Hashable {
@@ -45,30 +48,46 @@ struct LegalDocumentScreen: View {
     /// Space above each part of the page (see `content`).
     private static let partTopSpace: CGFloat = 12
 
+    /// Wide screens: the text keeps to a comfortable reading width.
+    private var isWide: Bool { sizeClass == .regular }
+    private var readingWidth: CGFloat { isWide ? 720 : .infinity }
+
+    /// The outline sits beside the text once there is room for both.
+    private var showsOutline: Bool { isWide && containerWidth >= 860 && document != nil }
+
     var body: some View {
         ScrollViewReader { proxy in
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    if let document {
-                        content(document, proxy: proxy)
-                    } else if isLoading || !hasAttemptedLoad {
-                        LegalDocumentSkeleton()
-                            .padding(.top, Self.partTopSpace)
-                    } else {
-                        errorState
+            HStack(alignment: .top, spacing: 0) {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 18) {
+                        if let document {
+                            content(document, proxy: proxy)
+                        } else if isLoading || !hasAttemptedLoad {
+                            LegalDocumentSkeleton()
+                                .padding(.top, Self.partTopSpace)
+                        } else {
+                            errorState
+                        }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, HayameWide.pagePadding(isWide))
+                    .padding(.bottom, 36)
+                    .frame(maxWidth: isWide ? readingWidth + HayameWide.pagePadding(true) * 2 : .infinity)
+                    .frame(maxWidth: .infinity)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 16)
-                .padding(.bottom, 36)
+                .scrollDismissesKeyboard(.interactively)
+                .refreshable { await load(force: true) }
+                #if DEBUG
+                .task(id: document != nil) {
+                    await applyScreenshotPreset(proxy)
+                }
+                #endif
+
+                if showsOutline, let document {
+                    outline(document, proxy: proxy)
+                        .transition(.opacity)
+                }
             }
-            .scrollDismissesKeyboard(.interactively)
-            .refreshable { await load(force: true) }
-            #if DEBUG
-            .task(id: document != nil) {
-                await applyScreenshotPreset(proxy)
-            }
-            #endif
         }
         .background(HayameTheme.pageBackground.ignoresSafeArea())
         .navigationTitle(kind.shortTitle)
@@ -77,6 +96,79 @@ struct LegalDocumentScreen: View {
         .task { await loadIfNeeded() }
         .onAppear { analyticsEnabled = AnalyticsService.shared.hasConsent }
         .onChange(of: searchText) { _, _ in closedWhileSearching = [] }
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.size.width
+        } action: { width in
+            containerWidth = width
+        }
+    }
+
+    // MARK: Outline (wide screens)
+
+    /// "On this page": every part of the document, and each topic of the
+    /// questions, one tap away. Stays put while the text scrolls.
+    private func outline(_ document: LegalDocument, proxy: ScrollViewProxy) -> some View {
+        let groups = Self.filter(document.groups, tokens: Self.searchTokens(searchText))
+        return ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("ON THIS PAGE")
+                    .font(.hayame(size: 12, weight: .bold))
+                    .tracking(0.6)
+                    .foregroundStyle(HayameTheme.mutedText)
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 8)
+                    .accessibilityAddTraits(.isHeader)
+
+                outlineLink(document.title, anchor: .top, proxy: proxy)
+                if !document.highlights.isEmpty {
+                    outlineLink("Key points", anchor: .keyPoints, proxy: proxy)
+                }
+                if let table = document.table {
+                    outlineLink(table.title.isEmpty ? "Refunds at a glance" : table.title, anchor: .table, proxy: proxy)
+                }
+                if kind == .privacy {
+                    outlineLink("Your privacy choices", anchor: .choices, proxy: proxy)
+                }
+                outlineLink("Questions and answers", anchor: .questions, proxy: proxy)
+                ForEach(groups) { group in
+                    outlineLink(group.title, anchor: .group(group.id), proxy: proxy, isTopic: true)
+                }
+                outlineLink("Still have a question?", anchor: .closing, proxy: proxy)
+            }
+            .padding(.vertical, 24)
+            .padding(.horizontal, 14)
+        }
+        .frame(width: 270)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .overlay(alignment: .leading) {
+            Rectangle()
+                .fill(HayameTheme.cardStroke)
+                .frame(width: 1)
+                .ignoresSafeArea(edges: .bottom)
+        }
+    }
+
+    private func outlineLink(_ title: String, anchor: Anchor, proxy: ScrollViewProxy, isTopic: Bool = false) -> some View {
+        Button {
+            HayameHaptics.select()
+            searchFocused = false
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.4)) {
+                proxy.scrollTo(anchor, anchor: .top)
+            }
+        } label: {
+            Text(title)
+                .font(.hayame(size: isTopic ? 13 : 14, weight: isTopic ? .medium : .semibold))
+                .foregroundStyle(isTopic ? HayameTheme.mutedText : HayameTheme.brandNavy)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 8)
+                .padding(.leading, isTopic ? 24 : 12)
+                .padding(.trailing, 12)
+                .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
+        .buttonStyle(HayamePressableStyle(scale: 0.98, haptic: false))
+        .accessibilityHint("Jumps to this part")
     }
 
     // MARK: Document

@@ -62,7 +62,9 @@ struct ListingCard: View {
         ZStack(alignment: .topTrailing) {
             NetworkOrFallbackImage(urlString: car.imageNames.first, targetSize: CGSize(width: 520, height: 360))
                 .frame(height: height)
-                .frame(maxWidth: .infinity)
+                // minWidth 0: without it a wide photo, scaled to fill, made the frame as
+                // wide as the photo, and the picture spilled out of a row card's slot.
+                .frame(minWidth: 0, maxWidth: .infinity)
                 .clipped()
                 // A scaled-to-fill photo keeps its unclipped bounds for hit testing;
                 // without this a tap above the card could land on it.

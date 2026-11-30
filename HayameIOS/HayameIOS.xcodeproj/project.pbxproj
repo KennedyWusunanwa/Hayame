@@ -21,6 +21,7 @@
 		662EEF16760A82C361576D99 /* DatabaseReferenceData.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7939F5F4C58306B8B9C7A871 /* DatabaseReferenceData.swift */; };
 		745B1A08A768E4E0B626726F /* AppState.swift in Sources */ = {isa = PBXBuildFile; fileRef = C35FF516F27CD52298E15051 /* AppState.swift */; };
 		7A1E4C2B9D3F4E5A8B6C1D0E /* HayameMotion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A1E4C2B9D3F4E5A8B6C1D0F /* HayameMotion.swift */; };
+		D0E1A2B3C4D5E6F708192A3B /* WideLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0E1A2B3C4D5E6F708192A3C /* WideLayout.swift */; };
 		83383CFE842BB17A7022D329 /* APIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E5B38248DE6D925A12AC4E5 /* APIClient.swift */; };
 		87DCF289372A6C6F4AEA75BB /* AuthScreens.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F95E920C7641A88FCE7E0E6 /* AuthScreens.swift */; };
 		8DF66CF558B08006BDB51042 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = A74C04F09A7EB5CEF79E3165 /* Models.swift */; };
@@ -73,6 +74,7 @@
 		70C63679032CDE6B1C16B367 /* Components.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components.swift; sourceTree = "<group>"; };
 		7939F5F4C58306B8B9C7A871 /* DatabaseReferenceData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DatabaseReferenceData.swift; sourceTree = "<group>"; };
 		7A1E4C2B9D3F4E5A8B6C1D0F /* HayameMotion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HayameMotion.swift; sourceTree = "<group>"; };
+		D0E1A2B3C4D5E6F708192A3C /* WideLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WideLayout.swift; sourceTree = "<group>"; };
 		7F95E920C7641A88FCE7E0E6 /* AuthScreens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuthScreens.swift; sourceTree = "<group>"; };
 		7FC388EB25847DA29E3DFF2C /* MockDataService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MockDataService.swift; sourceTree = "<group>"; };
 		81AA2598E2189D8B1F3B5720 /* RenterScreens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RenterScreens.swift; sourceTree = "<group>"; };
@@ -179,6 +181,7 @@
 				0A7DE7E9F8B1C1F99E6B4BAE /* DesignSystem.swift */,
 				A1C0C0DE0000000000000013 /* HayameFont.swift */,
 				7A1E4C2B9D3F4E5A8B6C1D0F /* HayameMotion.swift */,
+				D0E1A2B3C4D5E6F708192A3C /* WideLayout.swift */,
 				A1C0C0DE0000000000000032 /* SeasonalTheme.swift */,
 			);
 			path = Theme;
@@ -385,6 +388,7 @@
 				662EEF16760A82C361576D99 /* DatabaseReferenceData.swift in Sources */,
 				09E5D900D752DA4D484ACA55 /* DesignSystem.swift in Sources */,
 				7A1E4C2B9D3F4E5A8B6C1D0E /* HayameMotion.swift in Sources */,
+				D0E1A2B3C4D5E6F708192A3B /* WideLayout.swift in Sources */,
 				A0227C9F0F57B9B47C6CC29B /* HayameIOSApp.swift in Sources */,
 				620FD9E2896DCD0F2CC80714 /* HomeLocationManager.swift in Sources */,
 				AACF7916269FF138234FE1DE /* HostScreens.swift in Sources */,

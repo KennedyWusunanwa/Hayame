@@ -16,6 +16,12 @@ struct HayameIOSApp: App {
     @State private var appearanceTransitionTask: Task<Void, Never>?
     @State private var hasConfiguredNotifications = false
     @State private var showAnalyticsConsent = false
+    #if DEBUG
+    /// `-HAYAME_SIZE_CLASS_AFTER 12:compact,24:regular` flips the width class while
+    /// a screenshot route runs: a stand-in for folding and opening an iPhone Duo,
+    /// to check that nothing is lost when the layout changes.
+    @State private var sizeClassOverride: UserInterfaceSizeClass?
+    #endif
 
     var body: some Scene {
         WindowGroup {
@@ -28,6 +34,7 @@ struct HayameIOSApp: App {
         #if DEBUG
         if let screenshotRoute = ScreenshotRoute.current {
             ScreenshotRootView(route: screenshotRoute)
+                .modifier(DebugSizeClassOverride(value: sizeClassOverride))
                 .environmentObject(appState)
                 .font(.hayame(size: 15))
                 .preferredColorScheme(appState.appearanceMode.preferredColorScheme)
@@ -38,6 +45,9 @@ struct HayameIOSApp: App {
                     scheduleScreenshotHostToggleIfNeeded()
                     scheduleScreenshotHostTabSwitchIfNeeded()
                     scheduleScreenshotRenterTabSwitchIfNeeded()
+                    applyScreenshotOrientationIfNeeded()
+                    scheduleWindowSnapshotIfNeeded()
+                    scheduleSizeClassFlipsIfNeeded()
                 }
         } else {
             liveRoot
@@ -223,6 +233,55 @@ struct HayameIOSApp: App {
         }
     }
 
+    /// `-HAYAME_ORIENTATION landscape|portrait` turns the window, to check big-screen
+    /// layouts both ways (the iPhone Duo's inner display is used in both).
+    private func applyScreenshotOrientationIfNeeded() {
+        let args = ProcessInfo.processInfo.arguments
+        guard let index = args.firstIndex(of: "-HAYAME_ORIENTATION"), args.indices.contains(index + 1) else { return }
+        let mask: UIInterfaceOrientationMask = args[index + 1].lowercased() == "landscape" ? .landscapeRight : .portrait
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
+                scene.requestGeometryUpdate(.iOS(interfaceOrientations: mask)) { _ in }
+            }
+        }
+    }
+
+    private func scheduleSizeClassFlipsIfNeeded() {
+        let args = ProcessInfo.processInfo.arguments
+        guard let index = args.firstIndex(of: "-HAYAME_SIZE_CLASS_AFTER"), args.indices.contains(index + 1) else { return }
+        for entry in args[index + 1].split(separator: ",") {
+            let parts = entry.split(separator: ":").map(String.init)
+            guard parts.count == 2, let seconds = Double(parts[0]) else { continue }
+            let value: UserInterfaceSizeClass = parts[1] == "compact" ? .compact : .regular
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+                withAnimation(HayameMotion.settle) { sizeClassOverride = value }
+            }
+        }
+    }
+
+    /// `-HAYAME_SNAPSHOT_AFTER <seconds>` writes the app's own window to
+    /// Documents/window-snapshot.png. Unlike a simulator screenshot it is right
+    /// whichever way the window is turned.
+    private func scheduleWindowSnapshotIfNeeded() {
+        let args = ProcessInfo.processInfo.arguments
+        guard let index = args.firstIndex(of: "-HAYAME_SNAPSHOT_AFTER"), args.indices.contains(index + 1),
+              let seconds = Double(args[index + 1]) else { return }
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+            guard let window = UIApplication.shared.connectedScenes
+                .compactMap({ $0 as? UIWindowScene })
+                .flatMap(\.windows)
+                .first(where: \.isKeyWindow) else { return }
+            let renderer = UIGraphicsImageRenderer(bounds: window.bounds)
+            let image = renderer.image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) }
+            let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+                .appendingPathComponent("window-snapshot.png")
+            try? image.pngData()?.write(to: url)
+        }
+    }
+
     /// `-HAYAME_TOGGLE_DARK_AFTER <seconds>[,<seconds>...]` flips dark mode at
     /// each listed time while a screenshot route is on screen, to check that bars
     /// follow the scheme change live in both directions.
@@ -379,3 +438,17 @@ private struct SystemAppearanceReporter: View {
         appState.updateSystemAppearance(prefersDark: colorScheme == .dark)
     }
 }
+
+#if DEBUG
+/// Applies a forced width class for the fold/unfold check above; does nothing otherwise.
+private struct DebugSizeClassOverride: ViewModifier {
+    let value: UserInterfaceSizeClass?
+    @Environment(\.horizontalSizeClass) private var inherited
+
+    // Always the same modifier, so flipping keeps every view (and its state) in place,
+    // exactly as a real fold does.
+    func body(content: Content) -> some View {
+        content.environment(\.horizontalSizeClass, value ?? inherited)
+    }
+}
+#endif

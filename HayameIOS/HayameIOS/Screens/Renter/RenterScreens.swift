@@ -15,15 +15,29 @@ enum MoreRoute: String, Identifiable {
 struct RenterTabShell: View {
     @EnvironmentObject private var appState: AppState
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var moreRoute: MoreRoute?
 
+    /// The iPhone Duo's inner display (and any other wide screen): navigation
+    /// moves to a rail down the side. The pages stay the same views either way,
+    /// so opening or closing the phone keeps the person where they were.
+    private var isWide: Bool { sizeClass == .regular }
+
     var body: some View {
-        ZStack {
-            activeContent
-                .id(activePage)
-                .transition(HayameTabSwitch.transition)
+        HStack(spacing: 0) {
+            if isWide && !HayameScreenshotMode.hidesTabBar {
+                HayameSideRail(selection: $appState.renterTab, items: renterTabItems)
+                    .transition(.move(edge: .leading).combined(with: .opacity))
+            }
+            ZStack {
+                activeContent
+                    .id(activePage)
+                    .transition(HayameTabSwitch.transition)
+            }
+            .animation(HayameTabSwitch.animation, value: activePage)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .animation(HayameTabSwitch.animation, value: activePage)
+        .animation(HayameMotion.settle, value: isWide)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(HayameTheme.pageBackground.ignoresSafeArea())
         .tint(HayameTheme.brandBlue)
@@ -72,7 +86,7 @@ struct RenterTabShell: View {
                 // pushed screens stay plain. Nothing when no theme is live.
                 .seasonalRootDecor()
                 .safeAreaInset(edge: .bottom, spacing: 0) {
-                    if !HayameScreenshotMode.hidesTabBar {
+                    if !HayameScreenshotMode.hidesTabBar && !isWide {
                         HayameBottomTabBar(selection: $appState.renterTab, items: renterTabItems)
                     }
                 }
@@ -569,8 +583,11 @@ struct RenterHomeScreen: View {
     @AppStorage("hayame.detected_browse_city") private var cachedDetectedCity = ""
     @AppStorage("hayame.detected_browse_region") private var cachedDetectedRegion = ""
     @AppStorage("hayame.home_popular_layout_mode") private var popularLayoutRawValue = ExploreLayoutMode.list.rawValue
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
-    private let pagePadding: CGFloat = 16
+    /// The iPhone Duo's inner display: a real big-screen Home, not the phone one stretched.
+    private var isWide: Bool { sizeClass == .regular }
+    private var pagePadding: CGFloat { HayameWide.pagePadding(isWide) }
     private let popularColumnSpacing: CGFloat = 14
 
     private var popularLayoutMode: ExploreLayoutMode {
@@ -583,7 +600,7 @@ struct RenterHomeScreen: View {
     }
 
     private var popularCars: [Car] {
-        Array(categoryCars.prefix(6))
+        Array(categoryCars.prefix(isWide ? 8 : 6))
     }
 
     private var popularVehicleRows: [HomePopularVehicleRow] {
@@ -700,97 +717,31 @@ struct RenterHomeScreen: View {
         ZStack(alignment: .topLeading) {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 16) {
-                HomeTopHeader(
-                    user: appState.currentUser,
-                    unreadCount: appState.unreadMessagesCount,
-                    isAuthenticated: appState.isAuthenticated,
-                    detectedCityName: detectedCity.isEmpty
-                        ? detectedRegion
-                        : MockDataService.cityDisplayName(detectedCity),
-                    browseLocationText: browseCity.isEmpty
-                        ? browseRegion
-                        : MockDataService.cityDisplayName(browseCity),
-                    onProfileTap: {
-                        if appState.isAuthenticated {
-                            appState.renterTab = .more
-                        } else {
-                            appState.returnToAuth()
+                // Wide screens: who and where beside the trip card, so both are
+                // seen at once and nothing stretches across the whole display.
+                if isWide && geometry.size.width >= 860 {
+                    HStack(alignment: .top, spacing: 20) {
+                        VStack(alignment: .leading, spacing: 16) {
+                            homeHeader
+                            SeasonalGreetingBanner()
+                            homeSearchField
                         }
-                    },
-                    onLocationTap: {
-                        withAnimation(.spring(response: 0.26, dampingFraction: 0.88)) {
-                            showLocationPicker.toggle()
-                        }
-                    },
-                    onChatTap: {
-                        appState.renterTab = .inbox
+                        .frame(maxWidth: .infinity, alignment: .leading)
+
+                        HomeTripProgressCard()
+                            .frame(maxWidth: 400)
                     }
-                )
+                } else {
+                    homeHeader
 
-                // The season's greeting, when a theme is live and until it is closed.
-                SeasonalGreetingBanner()
+                    // The season's greeting, when a theme is live and until it is closed.
+                    SeasonalGreetingBanner()
 
-                // Cars the host has out, or the renter's own trip, with how far along each is.
-                HomeTripProgressCard()
+                    // Cars the host has out, or the renter's own trip, with how far along each is.
+                    HomeTripProgressCard()
 
-                HStack(spacing: 4) {
-                    TextField("Car, city, or host...", text: $homeSearchText)
-                        .font(.hayame(size: 15))
-                        .foregroundStyle(HayameTheme.brandNavy)
-                        .autocorrectionDisabled()
-                        .textInputAutocapitalization(.never)
-                        .submitLabel(.search)
-                        .onSubmit { applyHomeSearchToExplore() }
-                        .frame(maxWidth: .infinity)
-
-                    if !homeSearchText.isEmpty {
-                        Button {
-                            homeSearchText = ""
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .font(.hayame(size: 15, weight: .semibold))
-                                .foregroundStyle(HayameTheme.mutedText)
-                                .frame(width: 30, height: 36)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Clear search")
-                    }
-
-                    Button {
-                        showHomeFilters = true
-                    } label: {
-                        Image(systemName: "slider.horizontal.3")
-                            .font(.hayame(size: 17, weight: .semibold))
-                            .foregroundStyle(HayameTheme.brandNavy)
-                            .frame(width: 36, height: 36)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Filters")
-                    .coachMark("home.filters")
-
-                    Button {
-                        applyHomeSearchToExplore()
-                    } label: {
-                        Image(systemName: "magnifyingglass")
-                            .font(.hayame(size: 16, weight: .bold))
-                            .foregroundStyle(.white)
-                            .frame(width: 40, height: 40)
-                            .background(HayameTheme.brandBlue, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    }
-                    .buttonStyle(HayamePressableStyle(scale: 0.92))
-                    .accessibilityLabel("Search")
+                    homeSearchField
                 }
-                .padding(.leading, 16)
-                .padding(.trailing, 6)
-                .padding(.vertical, 6)
-                .background(HayameTheme.fieldBackground)
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .stroke(HayameTheme.cardStroke, lineWidth: 1)
-                )
-                .coachMark("home.search")
 
                 HomeCategoryPills(selected: $selectedCategory, categories: availableCategories)
                     .coachMark("home.categories")
@@ -883,6 +834,21 @@ struct RenterHomeScreen: View {
                         .padding(22)
                         .hayameCard()
                         .transition(.opacity.combined(with: .scale(scale: 0.98)))
+                    } else if isWide {
+                        // As many columns as fit; tiles in grid mode, row cards in list mode.
+                        if popularLayoutMode == .grid {
+                            HayameAdaptiveGrid(minimum: 220, maximum: 340, spacing: popularColumnSpacing) {
+                                ForEach(popularCars) { car in
+                                    homePopularGridCard(car, imageHeight: 150)
+                                }
+                            }
+                        } else {
+                            HayameAdaptiveGrid(minimum: 400, maximum: 640, spacing: 12) {
+                                ForEach(popularCars) { car in
+                                    homePopularRowCard(car)
+                                }
+                            }
+                        }
                     } else {
                         if popularLayoutMode == .grid {
                             LazyVStack(spacing: popularColumnSpacing) {
@@ -905,23 +871,7 @@ struct RenterHomeScreen: View {
                         } else {
                             LazyVStack(spacing: 12) {
                                 ForEach(popularCars) { car in
-                                    ZStack(alignment: .topTrailing) {
-                                        NavigationLink {
-                                            CarDetailScreen(car: car)
-                                        } label: {
-                                            ListingCard(
-                                                car: car,
-                                                isFavorite: appState.favoriteCarIDs.contains(car.id),
-                                                layout: .row,
-                                                showsFavoriteButton: false
-                                            )
-                                        }
-                                        .buttonStyle(HayamePressableStyle(scale: 0.98))
-
-                                        ListingHeartButton(isFavorite: appState.favoriteCarIDs.contains(car.id), onDark: false) {
-                                            appState.toggleFavorite(carID: car.id)
-                                        }
-                                    }
+                                    homePopularRowCard(car)
                                 }
                             }
                         }
@@ -935,6 +885,7 @@ struct RenterHomeScreen: View {
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(SolidPillButtonStyle())
+                .hayameReadableWidth(isWide ? 360 : .infinity)
 
                 if let message = appState.syncErrorMessage, !message.isEmpty {
                     Text(message)
@@ -942,7 +893,7 @@ struct RenterHomeScreen: View {
                         .foregroundStyle(HayameTheme.danger)
                 }
             }
-            .padding(16)
+            .padding(pagePadding)
             .animation(HayameMotion.settle, value: appState.resumableCheckout)
             .animation(HayameMotion.settle, value: appState.renterVerification)
             .animation(HayameMotion.settle, value: selectedCategory)
@@ -991,8 +942,9 @@ struct RenterHomeScreen: View {
                     }
                 }
             )
+            .frame(maxWidth: isWide ? 420 : .infinity)
             .padding(.top, 64)
-            .padding(.horizontal, 16)
+            .padding(.horizontal, pagePadding)
             .transition(.move(edge: .top).combined(with: .opacity))
             .zIndex(9)
         }
@@ -1024,7 +976,97 @@ struct RenterHomeScreen: View {
         }
     }
 
-    private func homePopularGridCard(_ car: Car) -> some View {
+    private var homeHeader: some View {
+        HomeTopHeader(
+            user: appState.currentUser,
+            unreadCount: appState.unreadMessagesCount,
+            isAuthenticated: appState.isAuthenticated,
+            detectedCityName: detectedCity.isEmpty
+                ? detectedRegion
+                : MockDataService.cityDisplayName(detectedCity),
+            browseLocationText: browseCity.isEmpty
+                ? browseRegion
+                : MockDataService.cityDisplayName(browseCity),
+            onProfileTap: {
+                if appState.isAuthenticated {
+                    appState.renterTab = .more
+                } else {
+                    appState.returnToAuth()
+                }
+            },
+            onLocationTap: {
+                withAnimation(.spring(response: 0.26, dampingFraction: 0.88)) {
+                    showLocationPicker.toggle()
+                }
+            },
+            onChatTap: {
+                appState.renterTab = .inbox
+            }
+        )
+    }
+
+    private var homeSearchField: some View {
+        HStack(spacing: 4) {
+            TextField("Car, city, or host...", text: $homeSearchText)
+                .font(.hayame(size: 15))
+                .foregroundStyle(HayameTheme.brandNavy)
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+                .submitLabel(.search)
+                .onSubmit { applyHomeSearchToExplore() }
+                .frame(maxWidth: .infinity)
+
+            if !homeSearchText.isEmpty {
+                Button {
+                    homeSearchText = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.hayame(size: 15, weight: .semibold))
+                        .foregroundStyle(HayameTheme.mutedText)
+                        .frame(width: 30, height: 36)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear search")
+            }
+
+            Button {
+                showHomeFilters = true
+            } label: {
+                Image(systemName: "slider.horizontal.3")
+                    .font(.hayame(size: 17, weight: .semibold))
+                    .foregroundStyle(HayameTheme.brandNavy)
+                    .frame(width: 36, height: 36)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Filters")
+            .coachMark("home.filters")
+
+            Button {
+                applyHomeSearchToExplore()
+            } label: {
+                Image(systemName: "magnifyingglass")
+                    .font(.hayame(size: 16, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 40, height: 40)
+                    .background(HayameTheme.brandBlue, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
+            .buttonStyle(HayamePressableStyle(scale: 0.92))
+            .accessibilityLabel("Search")
+        }
+        .padding(.leading, 16)
+        .padding(.trailing, 6)
+        .padding(.vertical, 6)
+        .background(HayameTheme.fieldBackground)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(HayameTheme.cardStroke, lineWidth: 1)
+        )
+        .coachMark("home.search")
+    }
+
+    private func homePopularRowCard(_ car: Car) -> some View {
         ZStack(alignment: .topTrailing) {
             NavigationLink {
                 CarDetailScreen(car: car)
@@ -1032,7 +1074,27 @@ struct RenterHomeScreen: View {
                 ListingCard(
                     car: car,
                     isFavorite: appState.favoriteCarIDs.contains(car.id),
-                    layout: .tile(imageHeight: 136),
+                    layout: .row,
+                    showsFavoriteButton: false
+                )
+            }
+            .buttonStyle(HayamePressableStyle(scale: 0.98))
+
+            ListingHeartButton(isFavorite: appState.favoriteCarIDs.contains(car.id), onDark: false) {
+                appState.toggleFavorite(carID: car.id)
+            }
+        }
+    }
+
+    private func homePopularGridCard(_ car: Car, imageHeight: CGFloat = 136) -> some View {
+        ZStack(alignment: .topTrailing) {
+            NavigationLink {
+                CarDetailScreen(car: car)
+            } label: {
+                ListingCard(
+                    car: car,
+                    isFavorite: appState.favoriteCarIDs.contains(car.id),
+                    layout: .tile(imageHeight: imageHeight),
                     showsFavoriteButton: false
                 )
             }
@@ -1499,6 +1561,7 @@ private struct HomeLocationPickerDropdown: View {
 }
 
 private struct HomeNearYouSection: View {
+    @Environment(\.horizontalSizeClass) private var sizeClass
     let cars: [Car]
     var title: String = "Near you"
     let favoriteIDs: Set<String>
@@ -1527,7 +1590,8 @@ private struct HomeNearYouSection: View {
                                 ListingCard(
                                     car: car,
                                     isFavorite: favoriteIDs.contains(car.id),
-                                    layout: .tile(width: 236, imageHeight: 150),
+                                    // A little larger on a wide screen, where four sit side by side.
+                                    layout: .tile(width: sizeClass == .regular ? 262 : 236, imageHeight: sizeClass == .regular ? 168 : 150),
                                     showsFavoriteButton: false
                                 )
                             }
@@ -1685,10 +1749,14 @@ private struct HomeQuickFiltersCard: View {
 
 struct ExploreScreen: View {
     @EnvironmentObject private var appState: AppState
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var showFilters = false
     @FocusState private var isSearchFieldFocused: Bool
 
-    private let pagePadding: CGFloat = 16
+    /// The iPhone Duo's inner display: filters stay open beside the results.
+    private var isWide: Bool { sizeClass == .regular }
+    private var pagePadding: CGFloat { HayameWide.pagePadding(isWide) }
+    private let filterPanelWidth: CGFloat = 330
     private let columnSpacing: CGFloat = 14
     private let popularVehicleBrands = ["Toyota", "Honda", "Kia", "Hyundai", "Range Rover", "Mercedes-Benz", "BMW", "Nissan", "Ford", "Mitsubishi"]
 
@@ -1718,168 +1786,23 @@ struct ExploreScreen: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let cardWidth = max(0, (geometry.size.width - (pagePadding * 2) - columnSpacing) / 2)
+            // Filters beside the results once there is room; otherwise the phone layout.
+            let roomy = isWide && geometry.size.width >= 860
+            let resultsWidth = roomy ? geometry.size.width - filterPanelWidth - 1 : geometry.size.width
+            let cardWidth = max(0, (resultsWidth - (pagePadding * 2) - columnSpacing) / 2)
 
-            ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: columnSpacing) {
-                PageTitle("Explore")
-                    .coachTour(.explore)
-
-                HStack(spacing: 8) {
-                    Image(systemName: "magnifyingglass")
-                        .foregroundStyle(HayameTheme.mutedText)
-                    TextField("Search cars, cities, hosts", text: $appState.exploreSearchText)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .submitLabel(.search)
-                        .focused($isSearchFieldFocused)
-
-                    if !appState.exploreSearchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        Button {
-                            appState.exploreSearchText = ""
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .font(.hayame(size: 14, weight: .bold))
-                                .foregroundStyle(HayameTheme.mutedText)
-                        }
-                        .buttonStyle(.plain)
-                    }
-
-                    Menu {
-                        ForEach(ExploreSortOption.allCases) { option in
-                            Button(option.rawValue) {
-                                appState.exploreSortOption = option
-                            }
-                        }
-                    } label: {
-                        Text("Sort")
-                            .font(.hayame(size: 12, weight: .bold))
-                            .foregroundStyle(HayameTheme.brandBlue)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 6)
-                            .background(HayameTheme.brandLight)
-                            .clipShape(Capsule())
-                    }
-
-                    ExploreLayoutToggle(selectedLayout: appState.exploreLayoutMode) { layout in
-                        appState.setExploreLayoutMode(layout)
-                    }
-                    .coachMark("explore.layout")
-
-                    Button {
-                        showFilters = true
-                    } label: {
-                        Image(systemName: "line.3.horizontal.decrease.circle")
-                            .font(.hayame(size: 18, weight: .semibold))
-                            .foregroundStyle(HayameTheme.brandBlue)
-                    }
-                    .coachMark("explore.filters")
+            HStack(spacing: 0) {
+                if roomy {
+                    ExploreFilterSheet(isPanel: true)
+                        .frame(width: filterPanelWidth)
+                        .background(HayameTheme.cardBackground.ignoresSafeArea())
+                        .transition(.move(edge: .leading).combined(with: .opacity))
+                    Rectangle()
+                        .fill(HayameTheme.cardStroke)
+                        .frame(width: 1)
+                        .ignoresSafeArea()
                 }
-                .padding(12)
-                .background(HayameTheme.cardBackground)
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 14).stroke(HayameTheme.cardStroke, lineWidth: 1))
-                .contentShape(Rectangle())
-                .onTapGesture {
-                    isSearchFieldFocused = true
-                }
-                .zIndex(1)
-
-                VehicleBrandCarousel(
-                    brands: vehicleBrandOptions,
-                    selectedBrand: appState.exploreFilters.brand
-                ) { brand in
-                    appState.exploreFilters.brand = brand
-                }
-
-                if case .loading = appState.publicCarsLoadState {
-                    if appState.exploreLayoutMode == .grid {
-                        LazyVStack(spacing: columnSpacing) {
-                            ForEach(0..<3, id: \.self) { _ in
-                                HStack(alignment: .top, spacing: columnSpacing) {
-                                    ListingGridPlaceholderCard()
-                                        .frame(width: cardWidth, alignment: .topLeading)
-                                    ListingGridPlaceholderCard()
-                                        .frame(width: cardWidth, alignment: .topLeading)
-                                }
-                            }
-                        }
-                    } else {
-                        LazyVStack(spacing: 12) {
-                            ForEach(0..<6, id: \.self) { _ in
-                                ListingRowPlaceholderCard()
-                            }
-                        }
-                    }
-                } else if case .error(let message) = appState.publicCarsLoadState, appState.cars.isEmpty {
-                    ErrorStateCard(
-                        title: "Listings unavailable",
-                        message: message,
-                        actionTitle: "Refresh"
-                    ) {
-                        appState.retryCars()
-                    }
-                } else {
-                    if appState.exploreLayoutMode == .grid {
-                        LazyVStack(spacing: columnSpacing) {
-                            ForEach(vehicleRows) { row in
-                                HStack(alignment: .top, spacing: columnSpacing) {
-                                    exploreGridCard(row.leading)
-                                        .frame(width: cardWidth, alignment: .topLeading)
-
-                                    if let trailing = row.trailing {
-                                        exploreGridCard(trailing)
-                                            .frame(width: cardWidth, alignment: .topLeading)
-                                    } else {
-                                        Color.clear
-                                            .frame(width: cardWidth)
-                                            .accessibilityHidden(true)
-                                    }
-                                }
-                            }
-                        }
-                        .allowsHitTesting(!isSearchFieldFocused)
-                    } else {
-                        LazyVStack(spacing: 12) {
-                            ForEach(appState.filteredCars) { car in
-                                ZStack(alignment: .topTrailing) {
-                                    NavigationLink {
-                                        CarDetailScreen(car: car)
-                                    } label: {
-                                        ListingCard(
-                                            car: car,
-                                            isFavorite: appState.favoriteCarIDs.contains(car.id),
-                                            layout: .row,
-                                            showsFavoriteButton: false
-                                        )
-                                    }
-                                    .buttonStyle(HayamePressableStyle(scale: 0.98))
-
-                                    ListingHeartButton(isFavorite: appState.favoriteCarIDs.contains(car.id), onDark: false) {
-                                        appState.toggleFavorite(carID: car.id)
-                                    }
-                                }
-                            }
-                        }
-                        .allowsHitTesting(!isSearchFieldFocused)
-                    }
-
-                    if appState.filteredCars.isEmpty {
-                        EmptyStateView(
-                            title: "No cars found",
-                            message: "Try changing city, price range, or filter options.",
-                            systemImage: "car.rear.and.tire.marks"
-                        )
-                    }
-                }
-                }
-                .padding(pagePadding)
-            }
-            .background(HayameTheme.pageBackground)
-            .toolbar(.hidden, for: .navigationBar)
-            .scrollDismissesKeyboard(.interactively)
-            .refreshable {
-                await appState.refreshAllRemoteData()
+                resultsScroll(cardWidth: cardWidth, roomy: roomy)
             }
         }
         .sheet(isPresented: $showFilters) {
@@ -1889,7 +1812,185 @@ struct ExploreScreen: View {
         }
     }
 
-    private func exploreGridCard(_ car: Car) -> some View {
+    /// The search bar and the cars. On a wide screen the cars fill as many
+    /// columns as fit and the filters button gives way to the open panel.
+    private func resultsScroll(cardWidth: CGFloat, roomy: Bool) -> some View {
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: columnSpacing) {
+            PageTitle("Explore")
+                .coachTour(.explore)
+
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass")
+                    .foregroundStyle(HayameTheme.mutedText)
+                TextField("Search cars, cities, hosts", text: $appState.exploreSearchText)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .submitLabel(.search)
+                    .focused($isSearchFieldFocused)
+
+                if !appState.exploreSearchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Button {
+                        appState.exploreSearchText = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.hayame(size: 14, weight: .bold))
+                            .foregroundStyle(HayameTheme.mutedText)
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                Menu {
+                    ForEach(ExploreSortOption.allCases) { option in
+                        Button(option.rawValue) {
+                            appState.exploreSortOption = option
+                        }
+                    }
+                } label: {
+                    Text("Sort")
+                        .font(.hayame(size: 12, weight: .bold))
+                        .foregroundStyle(HayameTheme.brandBlue)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 6)
+                        .background(HayameTheme.brandLight)
+                        .clipShape(Capsule())
+                }
+
+                ExploreLayoutToggle(selectedLayout: appState.exploreLayoutMode) { layout in
+                    appState.setExploreLayoutMode(layout)
+                }
+                .coachMark("explore.layout")
+
+                if !roomy {
+                    Button {
+                        showFilters = true
+                    } label: {
+                        Image(systemName: "line.3.horizontal.decrease.circle")
+                            .font(.hayame(size: 18, weight: .semibold))
+                            .foregroundStyle(HayameTheme.brandBlue)
+                    }
+                    .coachMark("explore.filters")
+                }
+            }
+            .padding(12)
+            .background(HayameTheme.cardBackground)
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 14).stroke(HayameTheme.cardStroke, lineWidth: 1))
+            .contentShape(Rectangle())
+            .onTapGesture {
+                isSearchFieldFocused = true
+            }
+            .zIndex(1)
+
+            VehicleBrandCarousel(
+                brands: vehicleBrandOptions,
+                selectedBrand: appState.exploreFilters.brand
+            ) { brand in
+                appState.exploreFilters.brand = brand
+            }
+
+            if case .loading = appState.publicCarsLoadState {
+                if roomy {
+                    HayameAdaptiveGrid(minimum: appState.exploreLayoutMode == .grid ? 220 : 400, maximum: appState.exploreLayoutMode == .grid ? 340 : 640, spacing: columnSpacing) {
+                        ForEach(0..<6, id: \.self) { _ in
+                            if appState.exploreLayoutMode == .grid {
+                                ListingGridPlaceholderCard()
+                            } else {
+                                ListingRowPlaceholderCard()
+                            }
+                        }
+                    }
+                } else if appState.exploreLayoutMode == .grid {
+                    LazyVStack(spacing: columnSpacing) {
+                        ForEach(0..<3, id: \.self) { _ in
+                            HStack(alignment: .top, spacing: columnSpacing) {
+                                ListingGridPlaceholderCard()
+                                    .frame(width: cardWidth, alignment: .topLeading)
+                                ListingGridPlaceholderCard()
+                                    .frame(width: cardWidth, alignment: .topLeading)
+                            }
+                        }
+                    }
+                } else {
+                    LazyVStack(spacing: 12) {
+                        ForEach(0..<6, id: \.self) { _ in
+                            ListingRowPlaceholderCard()
+                        }
+                    }
+                }
+            } else if case .error(let message) = appState.publicCarsLoadState, appState.cars.isEmpty {
+                ErrorStateCard(
+                    title: "Listings unavailable",
+                    message: message,
+                    actionTitle: "Refresh"
+                ) {
+                    appState.retryCars()
+                }
+            } else {
+                if roomy {
+                    // As many columns as fit: tiles in grid mode, row cards in list mode.
+                    HayameAdaptiveGrid(
+                        minimum: appState.exploreLayoutMode == .grid ? 220 : 400,
+                        maximum: appState.exploreLayoutMode == .grid ? 340 : 640,
+                        spacing: appState.exploreLayoutMode == .grid ? columnSpacing : 12
+                    ) {
+                        ForEach(appState.filteredCars) { car in
+                            if appState.exploreLayoutMode == .grid {
+                                exploreGridCard(car, imageHeight: 150)
+                            } else {
+                                exploreRowCard(car)
+                            }
+                        }
+                    }
+                    .allowsHitTesting(!isSearchFieldFocused)
+                } else if appState.exploreLayoutMode == .grid {
+                    LazyVStack(spacing: columnSpacing) {
+                        ForEach(vehicleRows) { row in
+                            HStack(alignment: .top, spacing: columnSpacing) {
+                                exploreGridCard(row.leading)
+                                    .frame(width: cardWidth, alignment: .topLeading)
+
+                                if let trailing = row.trailing {
+                                    exploreGridCard(trailing)
+                                        .frame(width: cardWidth, alignment: .topLeading)
+                                } else {
+                                    Color.clear
+                                        .frame(width: cardWidth)
+                                        .accessibilityHidden(true)
+                                }
+                            }
+                        }
+                    }
+                    .allowsHitTesting(!isSearchFieldFocused)
+                } else {
+                    LazyVStack(spacing: 12) {
+                        ForEach(appState.filteredCars) { car in
+                            exploreRowCard(car)
+                        }
+                    }
+                    .allowsHitTesting(!isSearchFieldFocused)
+                }
+
+                if appState.filteredCars.isEmpty {
+                    EmptyStateView(
+                        title: "No cars found",
+                        message: "Try changing city, price range, or filter options.",
+                        systemImage: "car.rear.and.tire.marks"
+                    )
+                }
+            }
+            }
+            .padding(pagePadding)
+        }
+        .background(HayameTheme.pageBackground)
+        .toolbar(.hidden, for: .navigationBar)
+        .scrollDismissesKeyboard(.interactively)
+        .refreshable {
+            await appState.refreshAllRemoteData()
+        }
+    }
+
+    private func exploreRowCard(_ car: Car) -> some View {
         ZStack(alignment: .topTrailing) {
             NavigationLink {
                 CarDetailScreen(car: car)
@@ -1897,7 +1998,27 @@ struct ExploreScreen: View {
                 ListingCard(
                     car: car,
                     isFavorite: appState.favoriteCarIDs.contains(car.id),
-                    layout: .tile(imageHeight: 140),
+                    layout: .row,
+                    showsFavoriteButton: false
+                )
+            }
+            .buttonStyle(HayamePressableStyle(scale: 0.98))
+
+            ListingHeartButton(isFavorite: appState.favoriteCarIDs.contains(car.id), onDark: false) {
+                appState.toggleFavorite(carID: car.id)
+            }
+        }
+    }
+
+    private func exploreGridCard(_ car: Car, imageHeight: CGFloat = 140) -> some View {
+        ZStack(alignment: .topTrailing) {
+            NavigationLink {
+                CarDetailScreen(car: car)
+            } label: {
+                ListingCard(
+                    car: car,
+                    isFavorite: appState.favoriteCarIDs.contains(car.id),
+                    layout: .tile(imageHeight: imageHeight),
                     showsFavoriteButton: false
                 )
             }
@@ -2151,6 +2272,10 @@ private struct ExploreLayoutToggleButton: View {
 private struct ExploreFilterSheet: View {
     @EnvironmentObject private var appState: AppState
     @Environment(\.dismiss) private var dismiss
+    /// Shown as a panel beside the results on a wide screen: changes apply as
+    /// they are made, and each list opens in a popover by its row.
+    var isPanel = false
+    @State private var openList: String?
     @State private var draft = ExploreFilterState()
     @State private var frozenCitiesByRegion: [String: [String]] = [:]
     @State private var frozenMakes: [String] = []
@@ -2187,119 +2312,127 @@ private struct ExploreFilterSheet: View {
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(spacing: 18) {
+                if isPanel {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text("Filters")
+                            .font(.hayame(size: 22, weight: .bold))
+                            .foregroundStyle(HayameTheme.brandNavy)
+                        Spacer()
+                        Button("Reset") {
+                            draft = ExploreFilterState()
+                        }
+                        .font(.hayame(size: 14, weight: .semibold))
+                        .foregroundStyle(HayameTheme.brandBlue)
+                        .disabled(draft == ExploreFilterState())
+                    }
+                    .padding(.top, 8)
+                }
                 ExploreFilterSection(title: "Location") {
-                    NavigationLink {
+                    filterOption("Region") {
+                        ExploreFilterNavigationRow(
+                            title: "Region",
+                            value: draft.region.isEmpty ? "Any" : draft.region
+                        )
+                    } list: {
                         ExploreFilterOptionList(
                             title: "Region",
                             options: regionOptions,
                             selection: $draft.region
                         )
-                    } label: {
-                        ExploreFilterNavigationRow(
-                            title: "Region",
-                            value: draft.region.isEmpty ? "Any" : draft.region
-                        )
                     }
-                    .buttonStyle(.plain)
 
                     ExploreFilterDivider()
 
-                    NavigationLink {
-                        ExploreFilterOptionList(
-                            title: "City",
-                            options: cityOptions,
-                            selection: $draft.city,
-                            displayName: MockDataService.cityDisplayName
-                        )
-                    } label: {
+                    filterOption("City") {
                         ExploreFilterNavigationRow(
                             title: "City",
                             value: draft.city.isEmpty
                                 ? "Any"
                                 : MockDataService.cityDisplayName(draft.city)
                         )
+                    } list: {
+                        ExploreFilterOptionList(
+                            title: "City",
+                            options: cityOptions,
+                            selection: $draft.city,
+                            displayName: MockDataService.cityDisplayName
+                        )
                     }
-                    .buttonStyle(.plain)
                 }
 
                 ExploreFilterSection(title: "Vehicle") {
-                    NavigationLink {
+                    filterOption("Make") {
+                        ExploreFilterNavigationRow(
+                            title: "Make",
+                            value: draft.brand.isEmpty ? "Any" : draft.brand
+                        )
+                    } list: {
                         ExploreFilterOptionList(
                             title: "Make",
                             options: makeOptions,
                             selection: $draft.brand
                         )
-                    } label: {
-                        ExploreFilterNavigationRow(
-                            title: "Make",
-                            value: draft.brand.isEmpty ? "Any" : draft.brand
-                        )
                     }
-                    .buttonStyle(.plain)
 
                     ExploreFilterDivider()
 
-                    NavigationLink {
+                    filterOption("Model") {
+                        ExploreFilterNavigationRow(
+                            title: "Model",
+                            value: draft.model.isEmpty ? "Any" : draft.model
+                        )
+                    } list: {
                         ExploreFilterOptionList(
                             title: "Model",
                             options: modelOptions,
                             selection: $draft.model
                         )
-                    } label: {
-                        ExploreFilterNavigationRow(
-                            title: "Model",
-                            value: draft.model.isEmpty ? "Any" : draft.model
-                        )
                     }
-                    .buttonStyle(.plain)
 
                     ExploreFilterDivider()
 
-                    NavigationLink {
+                    filterOption("Type") {
+                        ExploreFilterNavigationRow(
+                            title: "Type",
+                            value: draft.carType.isEmpty ? "Any" : draft.carType
+                        )
+                    } list: {
                         ExploreFilterOptionList(
                             title: "Type",
                             options: MockDataService.carTypes,
                             selection: $draft.carType
                         )
-                    } label: {
-                        ExploreFilterNavigationRow(
-                            title: "Type",
-                            value: draft.carType.isEmpty ? "Any" : draft.carType
-                        )
                     }
-                    .buttonStyle(.plain)
 
                     ExploreFilterDivider()
 
-                    NavigationLink {
+                    filterOption("Transmission") {
+                        ExploreFilterNavigationRow(
+                            title: "Transmission",
+                            value: draft.transmission.isEmpty ? "Any" : draft.transmission
+                        )
+                    } list: {
                         ExploreFilterOptionList(
                             title: "Transmission",
                             options: MockDataService.transmissions,
                             selection: $draft.transmission
                         )
-                    } label: {
-                        ExploreFilterNavigationRow(
-                            title: "Transmission",
-                            value: draft.transmission.isEmpty ? "Any" : draft.transmission
-                        )
                     }
-                    .buttonStyle(.plain)
 
                     ExploreFilterDivider()
 
-                    NavigationLink {
+                    filterOption("Fuel") {
+                        ExploreFilterNavigationRow(
+                            title: "Fuel",
+                            value: draft.fuelType.isEmpty ? "Any" : draft.fuelType
+                        )
+                    } list: {
                         ExploreFilterOptionList(
                             title: "Fuel",
                             options: MockDataService.fuels,
                             selection: $draft.fuelType
                         )
-                    } label: {
-                        ExploreFilterNavigationRow(
-                            title: "Fuel",
-                            value: draft.fuelType.isEmpty ? "Any" : draft.fuelType
-                        )
                     }
-                    .buttonStyle(.plain)
                 }
 
                 ExploreFilterSection(title: "Price") {
@@ -2353,21 +2486,34 @@ private struct ExploreFilterSheet: View {
         .toolbarBackground(HayameTheme.pageBackground, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
         .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                Button("Reset") {
-                    draft = ExploreFilterState()
+            if !isPanel {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Reset") {
+                        draft = ExploreFilterState()
+                    }
                 }
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button("Done") {
-                    appState.exploreFilters = validatedDraft()
-                    dismiss()
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Done") {
+                        appState.exploreFilters = validatedDraft()
+                        dismiss()
+                    }
+                        .bold()
                 }
-                    .bold()
             }
         }
         .onAppear {
             initializeIfNeeded()
+        }
+        // As a panel, every change shows in the results straight away, and a
+        // change made elsewhere (the brand carousel) shows here.
+        .onChange(of: draft) { _, _ in
+            guard isPanel, isInitialized else { return }
+            let validated = validatedDraft()
+            if appState.exploreFilters != validated { appState.exploreFilters = validated }
+        }
+        .onChange(of: appState.exploreFilters) { _, newValue in
+            guard isPanel, isInitialized, newValue != validatedDraft() else { return }
+            draft = newValue
         }
         .onChange(of: draft.region) { _, newValue in
             guard isInitialized else { return }
@@ -2396,6 +2542,40 @@ private struct ExploreFilterSheet: View {
             if canonicalValue(draft.model, in: models) == nil, !draft.model.isEmpty {
                 draft.model = ""
             }
+        }
+    }
+
+    /// A filter row that opens its list: pushed in the sheet, a popover by the row in the panel.
+    @ViewBuilder
+    private func filterOption<Row: View, List: View>(
+        _ id: String,
+        @ViewBuilder row: () -> Row,
+        @ViewBuilder list: @escaping () -> List
+    ) -> some View {
+        if isPanel {
+            Button {
+                openList = id
+            } label: {
+                row()
+            }
+            .buttonStyle(.plain)
+            .popover(isPresented: Binding(
+                get: { openList == id },
+                set: { if !$0, openList == id { openList = nil } }
+            ), arrowEdge: .trailing) {
+                NavigationStack {
+                    list()
+                }
+                .frame(minWidth: 340, idealWidth: 380, minHeight: 440, idealHeight: 560)
+                .presentationCompactAdaptation(.popover)
+            }
+        } else {
+            NavigationLink {
+                list()
+            } label: {
+                row()
+            }
+            .buttonStyle(.plain)
         }
     }
 
@@ -3667,6 +3847,7 @@ private struct BookingWaitingScene: View {
 }
 
 struct RenterDashboardScreen: View {
+	    @Environment(\.horizontalSizeClass) private var wideSizeClass
     @EnvironmentObject private var appState: AppState
 
     private var paidRenterBookings: [Booking] {
@@ -3681,7 +3862,16 @@ struct RenterDashboardScreen: View {
         paidRenterBookings.filter { $0.endDate < Date() }.count
     }
 
+	    /// On a wide screen (the iPhone Duo inner display) the page keeps a comfortable
+	    /// reading column; on a phone nothing changes.
 	    var body: some View {
+	        pageContent
+	            .frame(maxWidth: wideSizeClass == .regular ? 880 : .infinity)
+	            .frame(maxWidth: .infinity)
+	            .background(HayameTheme.pageBackground.ignoresSafeArea())
+	    }
+
+	    private var pageContent: some View {
 	        ScrollView {
 	            VStack(alignment: .leading, spacing: 14) {
 	                PageTitle("Dashboard")

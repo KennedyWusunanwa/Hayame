@@ -11,8 +11,13 @@ import SwiftUI
 
 struct HostDashboardScreen: View {
     @EnvironmentObject private var appState: AppState
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var showSettings = false
     @State private var revealed = false
+
+    /// Wide screens (the iPhone Duo's inner display): four tiles across, and
+    /// the chart, actions and lists side by side once there is room.
+    private var isWide: Bool { sizeClass == .regular }
 
     private let earningStatuses: Set<BookingStatus> = [.awaitingHost, .confirmed, .completed]
 
@@ -52,6 +57,12 @@ struct HostDashboardScreen: View {
     }
 
     var body: some View {
+        GeometryReader { geometry in
+            // Side by side once the space allows it (the opened phone held
+            // sideways); otherwise the familiar single column.
+            let twoColumns = isWide && geometry.size.width >= 860
+            let contentWidth = max(0, geometry.size.width - HayameWide.pagePadding(isWide) * 2)
+
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 18) {
                 header
@@ -74,25 +85,50 @@ struct HostDashboardScreen: View {
                 statsGrid
                     .hayameAppear(index: 3)
 
-                earningsChart
-                    .hayameAppear(index: 4)
+                if twoColumns {
+                    // The trend beside the shortcuts, then the listings, then
+                    // what happened lately beside the host tools.
+                    HStack(alignment: .top, spacing: 18) {
+                        earningsChart(fillsHeight: true)
+                            .hayameAppear(index: 4)
+                        quickActions
+                            .frame(width: min(440, contentWidth * 0.42))
+                            .hayameAppear(index: 5)
+                    }
+                    // The chart grows to the height of the shortcuts beside it.
+                    .fixedSize(horizontal: false, vertical: true)
 
-                quickActions
-                    .hayameAppear(index: 5)
+                    listingsSection(width: contentWidth)
+                        .hayameAppear(index: 6)
 
-                listingsSection
-                    .hayameAppear(index: 6)
+                    HStack(alignment: .top, spacing: 18) {
+                        recentActivity
+                            .hayameAppear(index: 7)
+                        toolsGroup
+                            .hayameAppear(index: 8)
+                    }
+                } else {
+                    earningsChart()
+                        .hayameAppear(index: 4)
 
-                recentActivity
-                    .hayameAppear(index: 7)
+                    quickActions
+                        .hayameAppear(index: 5)
 
-                toolsGroup
-                    .hayameAppear(index: 8)
+                    listingsSection(width: contentWidth)
+                        .hayameAppear(index: 6)
+
+                    recentActivity
+                        .hayameAppear(index: 7)
+
+                    toolsGroup
+                        .hayameAppear(index: 8)
+                }
             }
-            .padding(16)
+            .padding(HayameWide.pagePadding(isWide))
             .animation(HayameMotion.settle, value: urgentBookings.count)
             .animation(HayameMotion.settle, value: isBookingsLoading)
             .animation(HayameMotion.settle, value: isListingsLoading)
+        }
         }
         .background(HayameTheme.pageBackground)
         .toolbar(.hidden, for: .navigationBar)
@@ -223,7 +259,8 @@ struct HostDashboardScreen: View {
     }
 
     private var statsGrid: some View {
-        LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+        // Two across on the phone, all four in one row on a wide screen.
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: isWide ? 4 : 2), spacing: 12) {
             if isBookingsLoading {
                 ForEach(0..<4, id: \.self) { _ in SkeletonBlock(height: 92, cornerRadius: 18) }
             } else {
@@ -243,7 +280,9 @@ struct HostDashboardScreen: View {
         }
     }
 
-    private var earningsChart: some View {
+    /// `fillsHeight`: beside the shortcuts on a wide screen, the bars take the
+    /// spare height; on the phone they stay 132 points tall.
+    private func earningsChart(fillsHeight: Bool = false) -> some View {
         Button {
             HayameHaptics.tap()
             appState.hostTab = .earnings
@@ -264,8 +303,10 @@ struct HostDashboardScreen: View {
                         .foregroundStyle(HayameTheme.mutedText.opacity(0.7))
                 }
                 HostEarningsBars(series: monthlySeries, revealed: revealed)
-                    .frame(height: 132)
+                    .frame(height: fillsHeight ? nil : 132)
+                    .frame(minHeight: fillsHeight ? 132 : nil, maxHeight: fillsHeight ? .infinity : nil)
             }
+            .frame(maxHeight: fillsHeight ? .infinity : nil, alignment: .top)
             .padding(16)
             .background(HayameTheme.cardBackground)
             .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
@@ -292,7 +333,17 @@ struct HostDashboardScreen: View {
         }
     }
 
-    private var listingsSection: some View {
+    /// Listing cards per row on a wide screen: as many as fit at 200 points or more, up to four.
+    private func listingColumns(for width: CGFloat) -> Int {
+        min(4, max(1, Int((width + 12) / (200 + 12))))
+    }
+
+    /// The cars shown on a wide screen: at most two rows of them.
+    private func wideListings(columns: Int) -> [Car] {
+        Array(appState.hostCars.prefix(columns * 2))
+    }
+
+    private func listingsSection(width: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("YOUR LISTINGS")
@@ -306,7 +357,11 @@ struct HostDashboardScreen: View {
             }
             .padding(.horizontal, 4)
 
-            if isListingsLoading {
+            if isListingsLoading && isWide {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: listingColumns(for: width)), spacing: 12) {
+                    ForEach(0..<listingColumns(for: width), id: \.self) { _ in SkeletonBlock(height: 176, cornerRadius: 18) }
+                }
+            } else if isListingsLoading {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 12) {
                         ForEach(0..<3, id: \.self) { _ in SkeletonBlock(width: 200, height: 176, cornerRadius: 18) }
@@ -341,6 +396,19 @@ struct HostDashboardScreen: View {
                     .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(HayameTheme.cardStroke, lineWidth: 1))
                 }
                 .buttonStyle(HayamePressableStyle())
+            } else if isWide {
+                // A grid (up to two rows) instead of a carousel that leaves
+                // the right side of a wide screen empty.
+                let columns = listingColumns(for: width)
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: columns), spacing: 12) {
+                    ForEach(Array(wideListings(columns: columns).enumerated()), id: \.element.id) { index, car in
+                        HostListingCard(car: car, fillsWidth: true) {
+                            appState.hostTab = .cars
+                        }
+                        .hayameAppear(index: index, step: 0.05, offsetY: 0, scale: 0.96)
+                    }
+                }
+                .padding(.vertical, 2)
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 12) {
@@ -430,9 +498,14 @@ struct HostDashboardScreen: View {
 
 struct HostProfileScreen: View {
     @EnvironmentObject private var appState: AppState
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var showEditProfile = false
     @State private var showSettings = false
     @State private var revealed = false
+
+    /// Wide screens: who the host is and how they are doing on one side, the
+    /// lists of tools and details on the other.
+    private var isWide: Bool { sizeClass == .regular }
 
     private var user: UserProfile { appState.currentUser }
     private var hostBookings: [Booking] { appState.hostBookings }
@@ -469,139 +542,67 @@ struct HostProfileScreen: View {
     }
 
     var body: some View {
+        GeometryReader { geometry in
+            // Two columns once the space allows it; otherwise one.
+            let twoColumns = isWide && geometry.size.width >= 860
+            let contentWidth = max(0, geometry.size.width - HayameWide.pagePadding(isWide) * 2)
+
         ScrollView(showsIndicators: false) {
             VStack(spacing: 18) {
-                HStack {
-                    Text("Profile")
-                        .font(.hayame(size: 30, weight: .bold))
-                        .foregroundStyle(HayameTheme.brandNavy)
-                    Spacer()
-                    Button {
-                        HayameHaptics.light()
-                        showSettings = true
-                    } label: {
-                        Image(systemName: "gearshape.fill")
-                            .font(.hayame(size: 17, weight: .semibold))
-                            .foregroundStyle(HayameTheme.brandNavy)
-                            .frame(width: 40, height: 40)
-                            .background(HayameTheme.cardBackground, in: Circle())
-                            .overlay(Circle().strokeBorder(HayameTheme.cardStroke, lineWidth: 1))
-                            .shadow(color: HayameTheme.cardShadow, radius: 8, x: 0, y: 4)
-                    }
-                    .buttonStyle(HayamePressableStyle(scale: 0.9))
-                    .accessibilityLabel("Settings")
-                }
-                .hayameAppear(index: 0)
+                titleRow
+                    .hayameAppear(index: 0)
 
-                if isHeaderLoading {
-                    ProfileHeaderSkeleton()
-                } else {
-                    heroHeader
-                        .hayameAppear(index: 1, offsetY: 10, scale: 0.96)
-                }
-
-                statsRow
-                    .hayameAppear(index: 2)
-
-                performanceCard
-                    .hayameAppear(index: 3)
-
-                HayameGroupCard(title: "Host tools") {
-                    HayameActionRow(icon: "car.fill", tint: HayameTheme.brandBlue, title: "My listings", subtitle: "\(appState.hostCars.count) \(appState.hostCars.count == 1 ? "car" : "cars") listed") {
-                        appState.hostTab = .cars
-                    }
-                    HayameRowDivider()
-                    HayameNavRow(icon: "star.bubble.fill", tint: HayameTheme.warning, title: "Guest feedback", subtitle: appState.hostReviews.isEmpty ? "No reviews yet" : "\(appState.hostReviews.count) \(appState.hostReviews.count == 1 ? "review" : "reviews")") {
-                        HostReviewsScreen()
-                    }
-                    HayameRowDivider()
-                    HayameNavRow(icon: "heart.text.square.fill", tint: HayameTheme.danger, title: "Favourites insights", subtitle: "Which listings guests save most") {
-                        HostFavoritesScreen()
-                    }
-                    HayameRowDivider()
-                    HayameActionRow(icon: "gearshape.fill", tint: HayameTheme.brandNavy, title: "Settings", subtitle: "Appearance, app icon, notifications, privacy") {
-                        showSettings = true
-                    }
-                }
-                .hayameAppear(index: 4)
-
-                HayameGroupCard(title: "Personal details", actionTitle: "Edit", action: { showEditProfile = true }) {
-                    HostDetailRow(icon: "person.fill", title: "Full name", value: user.fullName, placeholder: "Add your name")
-                    HayameRowDivider()
-                    HostDetailRow(icon: "envelope.fill", title: "Email", value: user.email, placeholder: "Not set")
-                    HayameRowDivider()
-                    HostDetailRow(icon: "phone.fill", title: "Phone", value: user.phone, placeholder: "Add a phone number")
-                    HayameRowDivider()
-                    HostDetailRow(icon: "mappin.and.ellipse", title: "Location", value: locationLabel, placeholder: "Add your city")
-                }
-                .hayameAppear(index: 5)
-
-                HayameGroupCard(title: "Support & legal") {
-                    HayameNavRow(icon: "envelope.fill", tint: HayameTheme.brandBlue, title: "Contact us", subtitle: "We reply within a day") {
-                        ContactScreen()
-                    }
-                    HayameRowDivider()
-                    HayameNavRow(icon: "shield.lefthalf.filled", tint: HayameTheme.success, title: "Protection", subtitle: "What's covered on every trip") {
-                        ProtectionScreen()
-                    }
-                    HayameRowDivider()
-                    HayameNavRow(icon: "calendar.badge.clock", tint: HayameTheme.warning, title: "Cancellation policy", subtitle: "Refund tiers and timing") {
-                        CancellationPolicyScreen()
-                    }
-                    HayameRowDivider()
-                    HayameNavRow(icon: "hand.raised.fill", tint: HayameTheme.mutedText, title: "Privacy", subtitle: "How we handle your data") {
-                        PrivacyScreen()
-                    }
-                    HayameRowDivider()
-                    HayameNavRow(icon: "doc.text.fill", tint: HayameTheme.brandBlue, title: "Terms of Service", subtitle: "The agreement for using Hayame") {
-                        TermsOfServiceScreen(mode: .readOnly)
-                    }
-                }
-                .hayameAppear(index: 6)
-
-                VStack(spacing: 12) {
-                    Button {
-                        HayameHaptics.medium()
-                        withAnimation(HayameMotion.settle) {
-                            appState.hostModeEnabled = false
+                if twoColumns {
+                    HStack(alignment: .top, spacing: 24) {
+                        VStack(spacing: 18) {
+                            heroSection
+                            statsRow
+                                .hayameAppear(index: 2)
+                            performanceCard
+                                .hayameAppear(index: 3)
+                            accountActions
+                                .padding(.top, 4)
+                                .hayameAppear(index: 7)
                         }
-                        appState.switchToGuestMode()
-                    } label: {
-                        Label("Switch to renting", systemImage: "arrow.left.arrow.right")
-                            .font(.hayame(size: 15, weight: .semibold))
-                            .foregroundStyle(HayameTheme.brandNavy)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 13)
-                            .background(HayameTheme.brandLight, in: Capsule())
-                            .overlay(Capsule().strokeBorder(HayameTheme.brandBlue.opacity(0.25), lineWidth: 1))
+                        .frame(width: min(400, contentWidth * 0.4))
+
+                        VStack(spacing: 18) {
+                            hostToolsGroup
+                                .hayameAppear(index: 4)
+                            personalDetailsGroup
+                                .hayameAppear(index: 5)
+                            supportGroup
+                                .hayameAppear(index: 6)
+                        }
                     }
-                    .buttonStyle(HayamePressableStyle())
+                } else {
+                    heroSection
 
-                    Button(role: .destructive) {
-                        HayameHaptics.warning()
-                        appState.signOut()
-                    } label: {
-                        Label("Sign out", systemImage: "rectangle.portrait.and.arrow.right")
-                            .font(.hayame(size: 15, weight: .semibold))
-                            .foregroundStyle(HayameTheme.danger)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 13)
-                            .background(HayameTheme.cardBackground, in: Capsule())
-                            .overlay(Capsule().strokeBorder(HayameTheme.danger.opacity(0.25), lineWidth: 1))
-                    }
-                    .buttonStyle(HayamePressableStyle())
+                    statsRow
+                        .hayameAppear(index: 2)
 
-                    DeleteAccountLink()
-                        .padding(.top, -4)
+                    performanceCard
+                        .hayameAppear(index: 3)
 
-                    Text("Hayame \(AppVersion.display)")
-                        .font(.hayame(size: 11, weight: .medium))
-                        .foregroundStyle(HayameTheme.mutedText)
+                    hostToolsGroup
+                        .hayameAppear(index: 4)
+
+                    personalDetailsGroup
+                        .hayameAppear(index: 5)
+
+                    supportGroup
+                        .hayameAppear(index: 6)
+
+                    accountActions
+                        // A wide screen held upright keeps one column; the two
+                        // buttons stay a comfortable width instead of spanning it.
+                        .frame(maxWidth: isWide ? 440 : nil)
+                        .hayameAppear(index: 7)
                 }
-                .hayameAppear(index: 7)
             }
-            .padding(16)
+            .padding(HayameWide.pagePadding(isWide))
             .animation(HayameMotion.settle, value: isHeaderLoading)
+        }
         }
         .background(HayameTheme.pageBackground.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
@@ -618,6 +619,140 @@ struct HostProfileScreen: View {
             withAnimation(HayameMotion.respecting(HayameMotion.gentle).delay(0.3)) {
                 revealed = true
             }
+        }
+    }
+
+    // MARK: Sections
+
+    private var titleRow: some View {
+        HStack {
+            Text("Profile")
+                .font(.hayame(size: 30, weight: .bold))
+                .foregroundStyle(HayameTheme.brandNavy)
+            Spacer()
+            Button {
+                HayameHaptics.light()
+                showSettings = true
+            } label: {
+                Image(systemName: "gearshape.fill")
+                    .font(.hayame(size: 17, weight: .semibold))
+                    .foregroundStyle(HayameTheme.brandNavy)
+                    .frame(width: 40, height: 40)
+                    .background(HayameTheme.cardBackground, in: Circle())
+                    .overlay(Circle().strokeBorder(HayameTheme.cardStroke, lineWidth: 1))
+                    .shadow(color: HayameTheme.cardShadow, radius: 8, x: 0, y: 4)
+            }
+            .buttonStyle(HayamePressableStyle(scale: 0.9))
+            .accessibilityLabel("Settings")
+        }
+    }
+
+    @ViewBuilder
+    private var heroSection: some View {
+        if isHeaderLoading {
+            ProfileHeaderSkeleton()
+        } else {
+            heroHeader
+                .hayameAppear(index: 1, offsetY: 10, scale: 0.96)
+        }
+    }
+
+    private var hostToolsGroup: some View {
+        HayameGroupCard(title: "Host tools") {
+            HayameActionRow(icon: "car.fill", tint: HayameTheme.brandBlue, title: "My listings", subtitle: "\(appState.hostCars.count) \(appState.hostCars.count == 1 ? "car" : "cars") listed") {
+                appState.hostTab = .cars
+            }
+            HayameRowDivider()
+            HayameNavRow(icon: "star.bubble.fill", tint: HayameTheme.warning, title: "Guest feedback", subtitle: appState.hostReviews.isEmpty ? "No reviews yet" : "\(appState.hostReviews.count) \(appState.hostReviews.count == 1 ? "review" : "reviews")") {
+                HostReviewsScreen()
+            }
+            HayameRowDivider()
+            HayameNavRow(icon: "heart.text.square.fill", tint: HayameTheme.danger, title: "Favourites insights", subtitle: "Which listings guests save most") {
+                HostFavoritesScreen()
+            }
+            HayameRowDivider()
+            HayameActionRow(icon: "gearshape.fill", tint: HayameTheme.brandNavy, title: "Settings", subtitle: "Appearance, app icon, notifications, privacy") {
+                showSettings = true
+            }
+        }
+    }
+
+    private var personalDetailsGroup: some View {
+        HayameGroupCard(title: "Personal details", actionTitle: "Edit", action: { showEditProfile = true }) {
+            HostDetailRow(icon: "person.fill", title: "Full name", value: user.fullName, placeholder: "Add your name")
+            HayameRowDivider()
+            HostDetailRow(icon: "envelope.fill", title: "Email", value: user.email, placeholder: "Not set")
+            HayameRowDivider()
+            HostDetailRow(icon: "phone.fill", title: "Phone", value: user.phone, placeholder: "Add a phone number")
+            HayameRowDivider()
+            HostDetailRow(icon: "mappin.and.ellipse", title: "Location", value: locationLabel, placeholder: "Add your city")
+        }
+    }
+
+    private var supportGroup: some View {
+        HayameGroupCard(title: "Support & legal") {
+            HayameNavRow(icon: "envelope.fill", tint: HayameTheme.brandBlue, title: "Contact us", subtitle: "We reply within a day") {
+                ContactScreen()
+            }
+            HayameRowDivider()
+            HayameNavRow(icon: "shield.lefthalf.filled", tint: HayameTheme.success, title: "Protection", subtitle: "What's covered on every trip") {
+                ProtectionScreen()
+            }
+            HayameRowDivider()
+            HayameNavRow(icon: "calendar.badge.clock", tint: HayameTheme.warning, title: "Cancellation policy", subtitle: "Refund tiers and timing") {
+                CancellationPolicyScreen()
+            }
+            HayameRowDivider()
+            HayameNavRow(icon: "hand.raised.fill", tint: HayameTheme.mutedText, title: "Privacy", subtitle: "How we handle your data") {
+                PrivacyScreen()
+            }
+            HayameRowDivider()
+            HayameNavRow(icon: "doc.text.fill", tint: HayameTheme.brandBlue, title: "Terms of Service", subtitle: "The agreement for using Hayame") {
+                TermsOfServiceScreen(mode: .readOnly)
+            }
+        }
+    }
+
+    /// Switch to renting, sign out, delete the account and the app version.
+    private var accountActions: some View {
+        VStack(spacing: 12) {
+            Button {
+                HayameHaptics.medium()
+                withAnimation(HayameMotion.settle) {
+                    appState.hostModeEnabled = false
+                }
+                appState.switchToGuestMode()
+            } label: {
+                Label("Switch to renting", systemImage: "arrow.left.arrow.right")
+                    .font(.hayame(size: 15, weight: .semibold))
+                    .foregroundStyle(HayameTheme.brandNavy)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 13)
+                    .background(HayameTheme.brandLight, in: Capsule())
+                    .overlay(Capsule().strokeBorder(HayameTheme.brandBlue.opacity(0.25), lineWidth: 1))
+            }
+            .buttonStyle(HayamePressableStyle())
+
+            Button(role: .destructive) {
+                HayameHaptics.warning()
+                appState.signOut()
+            } label: {
+                Label("Sign out", systemImage: "rectangle.portrait.and.arrow.right")
+                    .font(.hayame(size: 15, weight: .semibold))
+                    .foregroundStyle(HayameTheme.danger)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 13)
+                    .background(HayameTheme.cardBackground, in: Capsule())
+                    .overlay(Capsule().strokeBorder(HayameTheme.danger.opacity(0.25), lineWidth: 1))
+            }
+            .buttonStyle(HayamePressableStyle())
+
+            DeleteAccountLink()
+                .padding(.top, -4)
+
+            Text("Hayame \(AppVersion.display)")
+                .font(.hayame(size: 11, weight: .medium))
+                .foregroundStyle(HayameTheme.mutedText)
         }
     }
 
@@ -883,6 +1018,8 @@ private struct HostEarningsBars: View {
 /// Compact listing card for the dashboard carousel.
 private struct HostListingCard: View {
     let car: Car
+    /// On a wide screen the card fills its grid cell instead of the carousel's fixed 220 points.
+    var fillsWidth = false
     let action: () -> Void
 
     private var isApproved: Bool {
@@ -893,9 +1030,16 @@ private struct HostListingCard: View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 10) {
                 ZStack(alignment: .topLeading) {
-                    thumbnail
-                        .frame(width: 200, height: 112)
-                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    if fillsWidth {
+                        Color.clear
+                            .frame(height: 132)
+                            .overlay { thumbnail }
+                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    } else {
+                        thumbnail
+                            .frame(width: 200, height: 112)
+                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    }
                     Text(isApproved ? "Live" : "Pending review")
                         .font(.hayame(size: 10, weight: .bold))
                         .foregroundStyle(.white)
@@ -921,7 +1065,8 @@ private struct HostListingCard: View {
                 }
             }
             .padding(10)
-            .frame(width: 220)
+            .frame(width: fillsWidth ? nil : 220)
+            .frame(maxWidth: fillsWidth ? .infinity : nil, alignment: .leading)
             .background(HayameTheme.cardBackground)
             .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(HayameTheme.cardStroke, lineWidth: 1))

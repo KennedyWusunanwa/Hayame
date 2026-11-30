@@ -16,6 +16,7 @@ enum TermsScreenMode {
 }
 
 struct TermsOfServiceScreen: View {
+    @Environment(\.horizontalSizeClass) private var wideSizeClass
     @EnvironmentObject private var appState: AppState
     let mode: TermsScreenMode
 
@@ -46,7 +47,16 @@ struct TermsOfServiceScreen: View {
         return document
     }
 
+    /// On a wide screen (the iPhone Duo inner display) the page keeps a comfortable
+    /// reading column; on a phone nothing changes.
     var body: some View {
+        pageContent
+            .frame(maxWidth: wideSizeClass == .regular ? 760 : .infinity)
+            .frame(maxWidth: .infinity)
+            .background(HayameTheme.pageBackground.ignoresSafeArea())
+    }
+
+    private var pageContent: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
 

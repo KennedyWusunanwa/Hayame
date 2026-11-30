@@ -364,6 +364,9 @@ struct CachedRemoteImage<Placeholder: View, Failure: View>: View {
     @State private var image: UIImage?
     @State private var preview: UIImage?
     @State private var hasFailed = false
+    /// The scale of the display this view is on. On iPhone Duo the two displays
+    /// can differ, so never read it from `UIScreen.main`.
+    @Environment(\.displayScale) private var displayScale
     private let pipeline = RemoteImagePipeline.shared
 
     var body: some View {
@@ -424,7 +427,7 @@ struct CachedRemoteImage<Placeholder: View, Failure: View>: View {
             return
         }
 
-        let scale = UIScreen.main.scale
+        let scale = displayScale
         let pixelSize = targetSize.map { size in
             CGSize(width: max(1, size.width * scale), height: max(1, size.height * scale))
         }

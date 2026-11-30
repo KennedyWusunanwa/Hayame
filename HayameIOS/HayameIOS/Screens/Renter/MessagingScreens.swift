@@ -89,6 +89,7 @@ struct ConversationAvatar: View {
 
 struct InboxScreen: View {
     @EnvironmentObject private var appState: AppState
+    @Environment(\.horizontalSizeClass) private var sizeClass
     /// True when the inbox is a tab root (host Inbox): it draws its own big
     /// title and hides the navigation bar. Pushed from More it keeps the bar.
     var isTabRoot = false
@@ -96,8 +97,52 @@ struct InboxScreen: View {
     @State private var search = ""
     @State private var showUnreadOnly = false
     @State private var inboxTimer = Timer.publish(every: 10, on: .main, in: .common).autoconnect()
+    /// The open conversation: pushed on a phone, in the side pane on a wide
+    /// screen. One value for both, so opening or closing the phone keeps it.
     @State private var activeChatTarget: TripChatTarget?
+    /// Unsent text per conversation, so a thread that moves between the side
+    /// pane and a pushed screen keeps what was typed.
+    @State private var handoff = ChatHandoff()
+    /// The inbox's own width; list and conversation sit side by side once both fit.
+    @State private var containerWidth: CGFloat = 0
     @FocusState private var searchFocused: Bool
+    #if DEBUG
+    /// Screenshot runs only: stands in for the folded phone (see `applyScreenshotPreset`).
+    @State private var debugPhoneLayout = false
+    @State private var debugPresetApplied = false
+    #endif
+
+    /// Room for the list and a readable conversation side by side.
+    fileprivate static let splitMinimumWidth: CGFloat = 860
+    private static let listColumnWidth: CGFloat = 360
+
+    private var isWide: Bool {
+        sizeClass == .regular && !forcesPhoneLayout
+    }
+
+    /// Screenshot runs only: the phone arrangement on a wide screen, standing in
+    /// for a folded phone. Always false in the shipping app.
+    private var forcesPhoneLayout: Bool {
+        #if DEBUG
+        return debugPhoneLayout
+        #else
+        return false
+        #endif
+    }
+
+    /// A wide screen whose width has not been measured yet: nothing is pushed
+    /// until it is known whether the conversation belongs in the side pane.
+    private var isAwaitingWidth: Bool { isWide && containerWidth == 0 }
+
+    /// Wide enough for two panes. A conversation opened here is never pushed.
+    private var isRoomy: Bool { isWide && containerWidth >= Self.splitMinimumWidth }
+
+    /// The list and the open conversation side by side. Only when there is a
+    /// conversation to choose; sign in, empty and error states keep one column.
+    private var showsSplit: Bool {
+        guard isRoomy, appState.isAuthenticated else { return false }
+        return isInitialLoading || !appState.conversations.isEmpty
+    }
 
     private var sortedConversations: [Conversation] {
         appState.conversations.sorted { $0.updatedAt > $1.updatedAt }
@@ -131,6 +176,87 @@ struct InboxScreen: View {
     }
 
     var body: some View {
+        // The list keeps its place whatever the width; on a wide screen the
+        // open conversation joins it on the right instead of being pushed.
+        HStack(spacing: 0) {
+            conversationColumn
+                .frame(width: showsSplit ? Self.listColumnWidth : nil)
+
+            if showsSplit {
+                Rectangle()
+                    .fill(HayameTheme.cardStroke)
+                    .frame(width: 1)
+                    .ignoresSafeArea(edges: .bottom)
+
+                conversationPane
+                    .transition(.opacity)
+            }
+        }
+        .background(HayameTheme.pageBackground)
+        .toolbar(isTabRoot ? .hidden : .visible, for: .navigationBar)
+        .navigationTitle(isTabRoot ? "" : "Messages")
+        .navigationBarTitleDisplayMode(.inline)
+        .navigationDestination(item: pushedChatTarget) { target in
+            InboxPushedChat(target: target, handoff: handoff, keepsPhoneLayout: forcesPhoneLayout) { width in
+                // Covered by the conversation, the inbox gets no layout and
+                // can't measure itself; the conversation is just as wide.
+                containerWidth = width
+            }
+            .environmentObject(appState)
+        }
+        .onAppear {
+            appState.refreshConversationsNow()
+            openPendingConversationIfNeeded()
+            #if DEBUG
+            applyScreenshotPreset()
+            #endif
+        }
+        .onReceive(inboxTimer) { _ in
+            appState.refreshConversationsNow()
+        }
+        .onChange(of: appState.pendingConversationID) { _, _ in
+            openPendingConversationIfNeeded()
+        }
+        .onChange(of: appState.conversations.count) { _, _ in
+            openPendingConversationIfNeeded()
+        }
+        .onChange(of: unreadTotal) { _, total in
+            if total == 0 { showUnreadOnly = false }
+        }
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.size.width
+        } action: { width in
+            containerWidth = width
+        }
+    }
+
+    /// The pushed conversation. On a wide screen with room for both panes the
+    /// conversation shows beside the list instead, so this reads as nothing
+    /// pushed while the selection itself is kept for when the phone is closed.
+    private var pushedChatTarget: Binding<TripChatTarget?> {
+        let showsInPane = isRoomy || isAwaitingWidth
+        return Binding(
+            get: { showsInPane ? nil : activeChatTarget },
+            set: { newValue in
+                if let newValue {
+                    activeChatTarget = newValue
+                } else if handoff.isMovingToPane {
+                    // The conversation stepped back to reappear in the side pane.
+                    handoff.isMovingToPane = false
+                } else if !showsInPane {
+                    // Back from a pushed conversation: as before, unsent text goes with it.
+                    if let closing = activeChatTarget {
+                        handoff.drafts[closing.id] = nil
+                    }
+                    activeChatTarget = nil
+                }
+            }
+        )
+    }
+
+    // MARK: Panes
+
+    private var conversationColumn: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 16) {
                 if isTabRoot {
@@ -193,37 +319,46 @@ struct InboxScreen: View {
 
                 Color.clear.frame(height: 8)
             }
-            .padding(16)
+            // A wide screen without the side pane (held upright, or nothing to
+            // open yet) keeps the list to a comfortable column.
+            .padding(isWide && !showsSplit ? HayameWide.pagePadding(true) : 16)
+            .frame(maxWidth: isWide && !showsSplit ? 680 : .infinity)
+            .frame(maxWidth: .infinity)
             .animation(HayameMotion.settle, value: filtered.map(\.id))
             .animation(HayameMotion.settle, value: isInitialLoading)
         }
-        .background(HayameTheme.pageBackground)
-        .toolbar(isTabRoot ? .hidden : .visible, for: .navigationBar)
-        .navigationTitle(isTabRoot ? "" : "Messages")
-        .navigationBarTitleDisplayMode(.inline)
         .refreshable {
             await appState.refreshAllRemoteData()
         }
-        .navigationDestination(item: $activeChatTarget) { target in
-            ChatThreadScreen(conversationID: target.id, participantName: target.participantName)
-                .environmentObject(appState)
+    }
+
+    /// The right-hand pane on a wide screen: the open conversation, or a calm
+    /// prompt until one is chosen.
+    private var conversationPane: some View {
+        ZStack {
+            if let target = activeChatTarget {
+                ChatThreadScreen(
+                    conversationID: target.id,
+                    participantName: target.participantName,
+                    embedded: true,
+                    handoff: handoff
+                )
+                .id(target.id)
+                .transition(.opacity)
+            } else {
+                InboxEmptyState(
+                    systemImage: "bubble.left.and.bubble.right.fill",
+                    title: "Choose a conversation",
+                    message: "Pick someone from the list to read and reply here.",
+                    actionTitle: nil
+                ) {}
+                .frame(maxWidth: 420)
+                .transition(.opacity)
+            }
         }
-        .onAppear {
-            appState.refreshConversationsNow()
-            openPendingConversationIfNeeded()
-        }
-        .onReceive(inboxTimer) { _ in
-            appState.refreshConversationsNow()
-        }
-        .onChange(of: appState.pendingConversationID) { _, _ in
-            openPendingConversationIfNeeded()
-        }
-        .onChange(of: appState.conversations.count) { _, _ in
-            openPendingConversationIfNeeded()
-        }
-        .onChange(of: unreadTotal) { _, total in
-            if total == 0 { showUnreadOnly = false }
-        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(HayameTheme.pageBackground.ignoresSafeArea())
+        .animation(HayameMotion.fade, value: activeChatTarget?.id)
     }
 
     // MARK: Sections
@@ -330,6 +465,19 @@ struct InboxScreen: View {
                     openConversation(conversation)
                 } label: {
                     ConversationRowView(conversation: conversation)
+                        .background {
+                            // Beside the open conversation, mark which one it is.
+                            if showsSplit && activeChatTarget?.id == conversation.id {
+                                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                    .fill(HayameTheme.cardBackground)
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                            .strokeBorder(HayameTheme.brandBlue.opacity(0.35), lineWidth: 1)
+                                    )
+                                    .padding(.horizontal, -8)
+                                    .transition(.opacity)
+                            }
+                        }
                 }
                 .buttonStyle(HayamePressableStyle(scale: 0.985, haptic: false))
                 .coachMark(index == 0 ? "inbox.first" : "inbox.row-\(conversation.id)")
@@ -383,6 +531,101 @@ struct InboxScreen: View {
         appState.pendingConversationID = nil
         appState.pendingConversationParticipantName = nil
     }
+
+    #if DEBUG
+    /// Screenshot runs can't tap, type or fold the phone. `-HAYAME_INBOX_OPEN <id>`
+    /// opens a conversation, `-HAYAME_INBOX_DRAFT <text>` leaves unsent text in it,
+    /// and `-HAYAME_INBOX_FLIP_AFTER <seconds>` then switches the inbox to the
+    /// phone arrangement, as closing the phone would. (Opening it is seen by
+    /// launching upright with `-HAYAME_ORIENTATION landscape`.)
+    private func applyScreenshotPreset() {
+        guard AppState.isScreenshotMode, !debugPresetApplied else { return }
+        debugPresetApplied = true
+        let args = ProcessInfo.processInfo.arguments
+        func argument(_ key: String) -> String? {
+            guard let index = args.firstIndex(of: key), args.indices.contains(index + 1) else { return nil }
+            return args[index + 1]
+        }
+        if let id = argument("-HAYAME_INBOX_OPEN") {
+            let name = appState.conversations.first(where: { $0.id == id })?.participantName ?? "Chat"
+            if let text = argument("-HAYAME_INBOX_DRAFT") { handoff.drafts[id] = text }
+            activeChatTarget = TripChatTarget(id: id, participantName: name)
+        }
+        if let seconds = argument("-HAYAME_INBOX_FLIP_AFTER").flatMap(Double.init) {
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+                debugPhoneLayout = true
+            }
+        }
+    }
+    #endif
+}
+
+/// What the inbox hands between a pushed conversation and the side pane: the
+/// unsent text per conversation, and whether a pushed conversation is stepping
+/// back to reappear beside the list. A plain class rather than observed state,
+/// so typing never redraws the conversation list.
+private final class ChatHandoff {
+    var drafts: [String: String] = [:]
+    var isMovingToPane = false
+}
+
+/// A conversation pushed from the inbox. If the phone is opened (or turned)
+/// while it is open and there is now room for the side pane, it steps back so
+/// the inbox shows it beside the list, with whatever was typed.
+private struct InboxPushedChat: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    let target: TripChatTarget
+    let handoff: ChatHandoff
+    /// The inbox is showing the phone layout on purpose (screenshot runs only).
+    /// The size class itself is read live here, never passed in: the inbox
+    /// under this screen is not redrawn while it is covered.
+    let keepsPhoneLayout: Bool
+    let onWidthChange: (CGFloat) -> Void
+
+    @State private var width: CGFloat = 0
+
+    var body: some View {
+        ChatThreadScreen(
+            conversationID: target.id,
+            participantName: target.participantName,
+            embedded: false,
+            handoff: handoff
+        )
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.size.width
+        } action: { newWidth in
+            width = newWidth
+            onWidthChange(newWidth)
+            stepBackIfThereIsRoom()
+        }
+        // The size class and the width can arrive in separate updates.
+        .onChange(of: sizeClass) { _, _ in
+            stepBackIfThereIsRoom()
+        }
+    }
+
+    private func stepBackIfThereIsRoom() {
+        guard !keepsPhoneLayout, sizeClass == .regular,
+              width >= InboxScreen.splitMinimumWidth, !handoff.isMovingToPane else { return }
+        handoff.isMovingToPane = true
+        dismiss()
+        // Normally the inbox reads the flag as the conversation leaves; never
+        // let it linger and swallow a later, ordinary back.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+            handoff.isMovingToPane = false
+        }
+    }
+}
+
+/// Which open thread owns the live message feed. For a moment two threads can
+/// be on screen (switching conversations in the side pane, or the phone being
+/// opened or closed mid-chat); the one leaving must not stop the feed the
+/// other has just started.
+@MainActor
+private enum ChatRealtimeLease {
+    static var holder: UUID?
 }
 
 /// One person in the inbox. Unread conversations get the ring, bold text and
@@ -501,15 +744,38 @@ private struct InboxEmptyState: View {
 struct ChatThreadScreen: View {
     @EnvironmentObject private var appState: AppState
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.horizontalSizeClass) private var sizeClass
     let conversationID: String
     let participantName: String
+    /// Shown beside the conversation list on a wide screen instead of pushed:
+    /// no back button, and the inbox keeps its own navigation bar.
+    fileprivate var isEmbedded = false
+    /// Where the inbox keeps unsent text, so a thread that moves between the
+    /// side pane and a pushed screen (opening or closing the phone) keeps it.
+    fileprivate var handoff: ChatHandoff?
 
     @State private var draft = ""
     @State private var isNearBottom = true
     @State private var listingTarget: Car?
+    /// This thread's claim on the live message feed (see `ChatRealtimeLease`).
+    @State private var realtimeLease = UUID()
     @FocusState private var composerFocused: Bool
 
+    init(conversationID: String, participantName: String) {
+        self.conversationID = conversationID
+        self.participantName = participantName
+    }
+
+    fileprivate init(conversationID: String, participantName: String, embedded: Bool, handoff: ChatHandoff?) {
+        self.init(conversationID: conversationID, participantName: participantName)
+        self.isEmbedded = embedded
+        self.handoff = handoff
+    }
+
     private static let bottomAnchor = "chat-thread-bottom"
+
+    /// On a wide screen the messages and composer keep to a readable column.
+    private var readingWidth: CGFloat { sizeClass == .regular ? 760 : .infinity }
 
     private var conversation: Conversation? {
         appState.conversations.first { $0.id == conversationID }
@@ -584,6 +850,8 @@ struct ChatThreadScreen: View {
                 .padding(.horizontal, 16)
                 .padding(.top, 8)
                 .padding(.bottom, 10)
+                .frame(maxWidth: readingWidth)
+                .frame(maxWidth: .infinity)
                 .animation(HayameMotion.snappy, value: messageIDs)
             }
             .scrollDismissesKeyboard(.interactively)
@@ -618,7 +886,13 @@ struct ChatThreadScreen: View {
                 composer
             }
             .onAppear {
+                ChatRealtimeLease.holder = realtimeLease
                 appState.startRealtimeMessages(for: conversationID)
+                // Text typed before the phone was opened or closed.
+                if draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                   let saved = handoff?.drafts[conversationID], !saved.isEmpty {
+                    draft = saved
+                }
                 if draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                    let queuedDraft = appState.consumePendingConversationDraft(for: conversationID) {
                     draft = queuedDraft
@@ -628,7 +902,14 @@ struct ChatThreadScreen: View {
                 }
             }
             .onDisappear {
+                // Only the thread that started the feed stops it; another thread
+                // may already have taken over (see `ChatRealtimeLease`).
+                guard ChatRealtimeLease.holder == realtimeLease else { return }
+                ChatRealtimeLease.holder = nil
                 appState.stopRealtimeMessages()
+            }
+            .onChange(of: draft) { _, text in
+                handoff?.drafts[conversationID] = text
             }
             .onChange(of: messageIDs) { _, _ in
                 withAnimation(HayameMotion.settle) {
@@ -645,8 +926,7 @@ struct ChatThreadScreen: View {
             }
         }
         .background(HayameTheme.pageBackground.ignoresSafeArea())
-        .toolbar(.hidden, for: .navigationBar)
-        .navigationBarBackButtonHidden(true)
+        .modifier(ChatThreadChrome(isEmbedded: isEmbedded))
         .navigationDestination(item: $listingTarget) { car in
             CarDetailScreen(car: car)
                 .environmentObject(appState)
@@ -657,17 +937,20 @@ struct ChatThreadScreen: View {
 
     private var threadHeader: some View {
         HStack(spacing: 12) {
-            Button {
-                dismiss()
-            } label: {
-                Image(systemName: "chevron.left")
-                    .font(.hayame(size: 16, weight: .bold))
-                    .foregroundStyle(HayameTheme.brandNavy)
-                    .frame(width: 40, height: 40)
-                    .background(HayameTheme.fieldBackground, in: Circle())
+            // Beside the list there is nothing to go back to.
+            if !isEmbedded {
+                Button {
+                    dismiss()
+                } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.hayame(size: 16, weight: .bold))
+                        .foregroundStyle(HayameTheme.brandNavy)
+                        .frame(width: 40, height: 40)
+                        .background(HayameTheme.fieldBackground, in: Circle())
+                }
+                .buttonStyle(HayamePressableStyle(scale: 0.9))
+                .accessibilityLabel("Back")
             }
-            .buttonStyle(HayamePressableStyle(scale: 0.9))
-            .accessibilityLabel("Back")
 
             ConversationAvatar(name: displayName, avatarURL: conversation?.participantAvatar, size: 40)
 
@@ -832,6 +1115,8 @@ struct ChatThreadScreen: View {
             .frame(width: canSend ? 42 : 0, height: 42)
             .accessibilityLabel("Send")
         }
+        .frame(maxWidth: readingWidth)
+        .frame(maxWidth: .infinity)
         .padding(.horizontal, 12)
         .padding(.top, 10)
         .padding(.bottom, 10)
@@ -851,6 +1136,23 @@ struct ChatThreadScreen: View {
         HayameHaptics.medium()
         appState.addMessage(conversationID: conversationID, body: outgoing, mine: true)
         draft = ""
+    }
+}
+
+/// A pushed thread hides the navigation bar and draws its own header with a
+/// back button. One shown beside the inbox leaves the bar to the inbox, so the
+/// inbox's own title and back button stay as they are.
+private struct ChatThreadChrome: ViewModifier {
+    let isEmbedded: Bool
+
+    func body(content: Content) -> some View {
+        if isEmbedded {
+            content
+        } else {
+            content
+                .toolbar(.hidden, for: .navigationBar)
+                .navigationBarBackButtonHidden(true)
+        }
     }
 }
 

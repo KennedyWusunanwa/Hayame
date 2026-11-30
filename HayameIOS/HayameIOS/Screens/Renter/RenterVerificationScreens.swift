@@ -23,6 +23,7 @@ struct RenterVerificationScreen: View {
     }
 
     @EnvironmentObject private var appState: AppState
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     var context: Context = .standalone
     /// Set when the screen is shown in a sheet: adds Close and a closing button.
@@ -59,12 +60,19 @@ struct RenterVerificationScreen: View {
         return appState.resumableCheckout?.carTitle
     }
 
+    /// On a wide screen the steps and the button below keep to one centred,
+    /// readable column rather than stretching across the display.
+    private var isWide: Bool { sizeClass == .regular }
+    private var columnWidth: CGFloat { isWide ? 620 : .infinity }
+
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 16) {
                 content
             }
-            .padding(16)
+            .padding(HayameWide.pagePadding(isWide))
+            .frame(maxWidth: isWide ? columnWidth + HayameWide.pagePadding(true) * 2 : .infinity)
+            .frame(maxWidth: .infinity)
             .animation(HayameMotion.settle, value: verification)
             .animation(HayameMotion.settle, value: appState.renterVerificationLoadState)
         }
@@ -414,6 +422,8 @@ struct RenterVerificationScreen: View {
             .disabled(!allPhotosChosen || isSubmitting)
             .accessibilityHint(allPhotosChosen ? "" : "Add all three photos first")
         }
+        .frame(maxWidth: columnWidth)
+        .frame(maxWidth: .infinity)
         .padding(.horizontal, 16)
         .padding(.top, 12)
         .padding(.bottom, 8)
@@ -448,6 +458,8 @@ struct RenterVerificationScreen: View {
                 .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
         .buttonStyle(HayamePressableStyle(scale: 0.97, haptic: false))
+        .frame(maxWidth: columnWidth)
+        .frame(maxWidth: .infinity)
         .padding(.horizontal, 16)
         .padding(.top, 12)
         .padding(.bottom, 8)
