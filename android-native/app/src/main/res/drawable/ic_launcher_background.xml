@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Adaptive-icon background: same brand gradient as the iOS icon (top-left to bottom-right). -->
+<!-- Adaptive-icon background: brand blue, a touch lighter at the top, the same as the iOS icon. -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="rectangle">
     <gradient
         android:type="linear"
-        android:angle="315"
-        android:startColor="#1E7FE8"
-        android:endColor="#051C6E" />
+        android:angle="270"
+        android:startColor="#2794E8"
+        android:endColor="#0F77CB" />
 </shape>
