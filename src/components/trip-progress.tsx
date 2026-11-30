@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import {
   TRIP_PROGRESS_SEEN_KEY,
@@ -243,65 +243,133 @@ function pickTrips(rows: ProgressBooking[], now: Date) {
   return { hosted, onTrip, next };
 }
 
-/** The home card itself, drawn from a list of bookings. */
-export function TripProgressCard({ rows, now, className }: { rows: ProgressBooking[]; now: Date; className?: string }) {
-  const { hosted, onTrip, next } = pickTrips(rows, now);
-  const shownHosted = hosted.slice(0, 2);
+type TripPage = { kind: "host" | "trip" | "next"; booking: ProgressBooking };
+
+const PAGE_HEADING: Record<TripPage["kind"], { title: string; link: string; href: string }> = {
+  host: { title: "Your car is out", link: "See bookings", href: "/host/bookings#out-now" },
+  trip: { title: "Your trip", link: "See your trips", href: "/dashboard/bookings" },
+  next: { title: "Your next trip", link: "See your trips", href: "/dashboard/bookings" },
+};
+
+/** One trip on the home card: its heading, the trip itself, and where a tap goes. */
+function TripPageView({ page, now }: { page: TripPage; now: Date }) {
+  const heading = PAGE_HEADING[page.kind];
+  const booking = page.booking;
   return (
-    <div className={className}>
-      {hosted.length > 0 ? (
-        <Link href="/host/bookings#out-now" className="group block rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand">
-          <div className="flex items-center justify-between gap-3">
-            <p className="text-xs font-bold uppercase tracking-[0.12em] text-brand">
-              {hosted.length === 1 ? "Your car is out" : "Your cars out now"}
-            </p>
-            <span className="text-xs font-semibold text-[#0A2B54]/60 group-hover:text-brand">See bookings</span>
-          </div>
-          <div className="mt-3 space-y-4">
-            {shownHosted.map((booking) => (
-              <TripProgressRow key={booking.id} booking={booking} asHost now={now} />
-            ))}
-          </div>
-          {hosted.length > shownHosted.length ? (
-            <p className="mt-3 text-xs font-semibold text-[#0A2B54]/60">+{hosted.length - shownHosted.length} more out now</p>
-          ) : null}
-        </Link>
-      ) : null}
-
-      {hosted.length > 0 && (onTrip.length > 0 || next) ? <div className="my-4 h-px bg-[#0A2B54]/10" /> : null}
-
-      {onTrip.length > 0 ? (
-        <Link href="/dashboard/bookings" className="group block rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand">
-          <div className="flex items-center justify-between gap-3">
-            <p className="text-xs font-bold uppercase tracking-[0.12em] text-brand">Your trip</p>
-            <span className="text-xs font-semibold text-[#0A2B54]/60 group-hover:text-brand">See your trips</span>
-          </div>
-          <div className="mt-3 space-y-4">
-            {onTrip.slice(0, 2).map((booking) => (
-              <TripProgressRow key={booking.id} booking={booking} asHost={false} now={now} />
-            ))}
-          </div>
-        </Link>
-      ) : next ? (
-        <Link href="/dashboard/bookings" className="group block rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand">
-          <div className="flex items-center justify-between gap-3">
-            <p className="text-xs font-bold uppercase tracking-[0.12em] text-brand">Your next trip</p>
-            <span className="text-xs font-semibold text-[#0A2B54]/60 group-hover:text-brand">See your trips</span>
-          </div>
+    <Link
+      href={heading.href}
+      className="group block rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand"
+    >
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-xs font-bold uppercase tracking-[0.12em] text-brand">{heading.title}</p>
+        <span className="text-xs font-semibold text-[#0A2B54]/60 group-hover:text-brand">{heading.link}</span>
+      </div>
+      {page.kind === "next" ? (
+        <>
           <div className="mt-3 flex items-baseline justify-between gap-3">
             <p className="min-w-0 truncate text-sm font-bold text-[#0A2B54]">
-              {next.cars?.title ?? "Car"}
-              {next.cars?.owner?.full_name ? (
-                <span className="font-medium text-[#0A2B54]/60"> · Hosted by {next.cars.owner.full_name}</span>
+              {booking.cars?.title ?? "Car"}
+              {booking.cars?.owner?.full_name ? (
+                <span className="font-medium text-[#0A2B54]/60"> · Hosted by {booking.cars.owner.full_name}</span>
               ) : null}
             </p>
-            <p className="shrink-0 text-xs font-semibold text-brand">{timeUntilLabel(next, now)}</p>
+            <p className="shrink-0 text-xs font-semibold text-brand">{timeUntilLabel(booking, now)}</p>
           </div>
           <p className="mt-1.5 text-xs font-medium text-[#0A2B54]/60">
-            Pick-up {dayLabel(next.start_date, now)} · Return by {dayLabel(next.end_date, now)}
+            Pick-up {dayLabel(booking.start_date, now)} · Return by {dayLabel(booking.end_date, now)}
           </p>
-        </Link>
-      ) : null}
+        </>
+      ) : (
+        <div className="mt-3">
+          <TripProgressRow booking={booking} asHost={page.kind === "host"} now={now} />
+        </div>
+      )}
+    </Link>
+  );
+}
+
+/**
+ * The home card itself, drawn from a list of bookings. One trip fills the
+ * card; with several, each trip is a page and the visitor swipes (or uses the
+ * dots) to move between them.
+ */
+export function TripProgressCard({ rows, now, className }: { rows: ProgressBooking[]; now: Date; className?: string }) {
+  const { hosted, onTrip, next } = pickTrips(rows, now);
+  const pages: TripPage[] = [
+    ...hosted.map((booking) => ({ kind: "host" as const, booking })),
+    ...onTrip.map((booking) => ({ kind: "trip" as const, booking })),
+    // The next trip is only worth a page when the visitor is not already on one.
+    ...(onTrip.length === 0 && next ? [{ kind: "next" as const, booking: next }] : []),
+  ];
+  const scroller = useRef<HTMLDivElement>(null);
+  const [active, setActive] = useState(0);
+
+  // Which page is showing, from how far the row has been swiped.
+  const onScroll = () => {
+    const node = scroller.current;
+    if (!node || node.clientWidth === 0) return;
+    setActive(Math.min(pages.length - 1, Math.max(0, Math.round(node.scrollLeft / node.clientWidth))));
+  };
+  const goTo = (index: number) => {
+    const node = scroller.current;
+    if (!node) return;
+    node.scrollTo({ left: index * node.clientWidth, behavior: "smooth" });
+  };
+
+  if (pages.length === 0) return null;
+  if (pages.length === 1) {
+    return (
+      <div className={className}>
+        <TripPageView page={pages[0]} now={now} />
+      </div>
+    );
+  }
+
+  const shown = Math.min(active, pages.length - 1);
+  return (
+    <div className={className}>
+      <div
+        ref={scroller}
+        onScroll={onScroll}
+        role="group"
+        aria-roledescription="carousel"
+        aria-label="Your trips"
+        className="-mx-1 flex snap-x snap-mandatory overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      >
+        {pages.map((page, index) => (
+          <div
+            key={`${page.kind}-${page.booking.id}`}
+            role="group"
+            aria-roledescription="slide"
+            aria-label={`Trip ${index + 1} of ${pages.length}`}
+            className="w-full shrink-0 snap-center px-1"
+          >
+            <TripPageView page={page} now={now} />
+          </div>
+        ))}
+      </div>
+      <div className="mt-3 flex items-center justify-center gap-1.5">
+        {pages.map((page, index) => (
+          <button
+            key={`dot-${page.kind}-${page.booking.id}`}
+            type="button"
+            onClick={() => goTo(index)}
+            aria-label={`Show trip ${index + 1} of ${pages.length}`}
+            aria-current={index === shown ? "true" : undefined}
+            className="flex h-5 items-center px-0.5"
+          >
+            <span
+              className={cn(
+                "block h-1.5 rounded-full transition-all duration-300",
+                index === shown ? "w-5 bg-brand" : "w-1.5 bg-[#0A2B54]/20",
+              )}
+            />
+          </button>
+        ))}
+      </div>
+      <p className="sr-only" aria-live="polite">
+        Trip {shown + 1} of {pages.length}
+      </p>
     </div>
   );
 }

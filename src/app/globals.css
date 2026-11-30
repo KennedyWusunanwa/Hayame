@@ -402,6 +402,46 @@ a:hover {
   }
 }
 
+/* Date fields on iPhone. Safari there draws a date field at its own natural
+   size: wider than the column it sits in (so two side by side run off the edge
+   of their box), taller than every other field, and blank while empty. These
+   rules make it take the size it is given. `-webkit-touch-callout` exists only
+   on iPhone and iPad, so no other browser is touched. */
+.date-empty-hint {
+  display: none;
+}
+@supports (-webkit-touch-callout: none) {
+  input[type="date"],
+  input[type="time"],
+  input[type="datetime-local"],
+  input[type="month"] {
+    -webkit-appearance: none;
+    appearance: none;
+    min-width: 0;
+    max-width: 100%;
+  }
+  input[type="date"]::-webkit-date-and-time-value,
+  input[type="time"]::-webkit-date-and-time-value,
+  input[type="datetime-local"]::-webkit-date-and-time-value,
+  input[type="month"]::-webkit-date-and-time-value {
+    margin: 0;
+    text-align: left;
+  }
+  /* What an empty date field says, since Safari says nothing. Taps pass through to the field. */
+  .date-empty-hint {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    padding: 0 0.75rem;
+    color: #6b7280;
+    font-size: 16px;
+    pointer-events: none;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+}
+
 /* Dropdowns: every native <select> draws the same arrow, 14px inside its right
  * edge, in place of the browser's own. Left alone, Chrome and Android put
  * their arrow hard against the edge and ignore the padding, and Safari draws a

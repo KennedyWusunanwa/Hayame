@@ -1,7 +1,9 @@
 package com.hayame.app.ui.screens
 
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -10,12 +12,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -23,7 +26,6 @@ import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.DirectionsCar
 import androidx.compose.material.icons.outlined.Key
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -41,11 +43,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.hayame.app.core.network.BookingDto
 import com.hayame.app.ui.components.HayameShimmerBlock
 import com.hayame.app.ui.state.UiState
@@ -133,7 +137,7 @@ internal fun tripTimeLeftLabel(booking: BookingDto, nowMillis: Long = System.cur
     }
 }
 
-/** "Back Tue, 1 Dec · 3 days left" for hosts, "Return by Tue, 1 Dec · 3 days left" for renters. */
+/** "Back Tue, 1 Dec · 3 days left": the line under the bar on the host Bookings Ongoing card. */
 internal fun tripReturnLine(prefix: String, booking: BookingDto, nowMillis: Long = System.currentTimeMillis()): String =
     listOf("$prefix ${tripDateInWords(booking.end_date)}", tripTimeLeftLabel(booking, nowMillis))
         .filter { it.isNotBlank() }
@@ -155,11 +159,12 @@ private fun tripStartsInLabel(booking: BookingDto, today: LocalDate): String {
 
 /** The thin countdown bar of the Trips hero, on a card surface. Fills to its value when it appears. */
 @Composable
-internal fun TripProgressBar(progress: Float, modifier: Modifier = Modifier) {
+internal fun TripProgressBar(progress: Float, modifier: Modifier = Modifier, visible: Boolean = true) {
     val colors = LocalHayameColors.current
     val target = progress.coerceIn(0f, 1f)
+    // [visible] holds the fill back until the bar is really on screen (a pager page not yet swiped to).
     var started by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { started = true }
+    LaunchedEffect(visible) { if (visible) started = true }
     val shown by animateFloatAsState(
         targetValue = if (started) target.coerceAtLeast(0.02f) else 0f,
         animationSpec = tween(800, easing = FastOutSlowInEasing),
@@ -179,16 +184,23 @@ internal fun TripProgressBar(progress: Float, modifier: Modifier = Modifier) {
 
 // MARK: Home card
 
-/** What the Home card shows. Each side only ever carries its own bookings. */
+internal enum class HomeTripPageKind { HostCarOut, OwnTrip, NextTrip }
+
+/** One page of the Home card: one trip, seen from one side only. */
+internal data class HomeTripPage(val kind: HomeTripPageKind, val booking: BookingDto) {
+    val key: String get() = "${kind.name}-${booking.id}"
+}
+
+/** What the Home card shows. */
 internal data class HomeTripProgressUi(
     /** Bookings are loading for the first time and the card was there last time: show its placeholder. */
     val loading: Boolean,
-    /** The signed-in host's cars that are out now, soonest back first. */
-    val hostTrips: List<BookingDto>,
-    /** The signed-in renter's own trip that is out now. */
-    val renterTrip: BookingDto?,
-    /** With no trip out now: the renter's soonest confirmed, paid trip that has not started. */
-    val nextTrip: BookingDto?,
+    /**
+     * In order: each of the host's cars that are out now (soonest back first), then each of
+     * the user's own trips that are out now; with no own trip out, the soonest confirmed,
+     * paid trip that has not started comes last.
+     */
+    val pages: List<HomeTripPage>,
     val nowMillis: Long,
 )
 
@@ -215,20 +227,19 @@ internal fun rememberHomeTripProgress(viewModel: AppViewModel): HomeTripProgress
     val bookings = (bookingsState as? UiState.Success<List<BookingDto>>)?.data.orEmpty()
     val currentUserId = me?.user?.id.orEmpty()
     val today = remember(nowMillis) { LocalDate.now() }
-    val hostTrips = remember(bookings, currentUserId, today) {
-        bookings.filter { isHostBooking(it, currentUserId) && isTripOutNow(it) }.sortedBy { it.end_date.orEmpty() }
-    }
-    val renterTrip = remember(bookings, currentUserId, today) {
-        bookings.filter { !isHostBooking(it, currentUserId) && isTripOutNow(it) }.minByOrNull { it.end_date.orEmpty() }
-    }
-    val nextTrip = remember(bookings, currentUserId, today, renterTrip) {
-        if (renterTrip != null) {
-            null
-        } else {
+    val pages = remember(bookings, currentUserId, today) {
+        val hostTrips = bookings.filter { isHostBooking(it, currentUserId) && isTripOutNow(it) }.sortedBy { it.end_date.orEmpty() }
+        val ownTrips = bookings.filter { !isHostBooking(it, currentUserId) && isTripOutNow(it) }.sortedBy { it.end_date.orEmpty() }
+        val nextTrip = if (ownTrips.isEmpty()) {
             bookings.filter { !isHostBooking(it, currentUserId) && isTripComingUp(it, today) }.minByOrNull { it.start_date.orEmpty() }
+        } else {
+            null
         }
+        hostTrips.map { HomeTripPage(HomeTripPageKind.HostCarOut, it) } +
+            ownTrips.map { HomeTripPage(HomeTripPageKind.OwnTrip, it) } +
+            listOfNotNull(nextTrip?.let { HomeTripPage(HomeTripPageKind.NextTrip, it) })
     }
-    val hasContent = hostTrips.isNotEmpty() || renterTrip != null || nextTrip != null
+    val hasContent = pages.isNotEmpty()
 
     // Remembered for the next launch, so only people who had the card see its placeholder.
     LaunchedEffect(isAuthenticated, loaded, hasContent) {
@@ -238,16 +249,17 @@ internal fun rememberHomeTripProgress(viewModel: AppViewModel): HomeTripProgress
     if (!isAuthenticated || !enabled) return null
     val firstLoad = bookingsState is UiState.Idle || bookingsState is UiState.Loading
     return when {
-        hasContent -> HomeTripProgressUi(false, hostTrips, renterTrip, nextTrip, nowMillis)
-        firstLoad && wasVisible -> HomeTripProgressUi(true, emptyList(), null, null, nowMillis)
+        hasContent -> HomeTripProgressUi(false, pages, nowMillis)
+        firstLoad && wasVisible -> HomeTripProgressUi(true, emptyList(), nowMillis)
         else -> null
     }
 }
 
 /**
- * The card above search on Home. A host sees their cars that are out now, a renter their
- * own trip (or the next one), and someone who does both sees both in the one card. The host
- * part never shows what the renter paid; the renter part never shows what the host earns.
+ * The card above search on Home. One trip to a page: a host's cars that are out now, then
+ * the user's own trips (or the next one). Several pages are swiped left and right, with
+ * dots underneath; a single page shows on its own. A host page never shows what the renter
+ * paid; an own-trip page never shows what the host earns.
  */
 @Composable
 internal fun HomeTripProgressCard(
@@ -267,60 +279,7 @@ internal fun HomeTripProgressCard(
                 if (loading) {
                     HomeTripProgressSkeleton()
                 } else {
-                    Column {
-                        if (ui.hostTrips.isNotEmpty()) {
-                            HomeTripProgressSection(
-                                icon = Icons.Outlined.Key,
-                                title = if (ui.hostTrips.size == 1) "Your car is out" else "Your cars out now",
-                                onClick = onOpenHostOngoing,
-                            ) {
-                                ui.hostTrips.take(2).forEach { booking ->
-                                    HomeTripProgressRow(
-                                        title = booking.cars?.title?.trim().takeUnless { it.isNullOrBlank() } ?: "Hayame listing",
-                                        detail = tripRenterLine(booking),
-                                        progress = tripProgressFraction(booking, ui.nowMillis),
-                                        footnote = tripReturnLine("Back", booking, ui.nowMillis),
-                                    )
-                                }
-                                if (ui.hostTrips.size > 2) {
-                                    Text(
-                                        "+${ui.hostTrips.size - 2} more",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.Bold,
-                                        color = colors.brandBlue,
-                                    )
-                                }
-                            }
-                        }
-                        val renterBooking = ui.renterTrip ?: ui.nextTrip
-                        if (renterBooking != null) {
-                            if (ui.hostTrips.isNotEmpty()) HorizontalDivider(color = colors.border)
-                            val title = renterBooking.cars?.title?.trim().takeUnless { it.isNullOrBlank() } ?: "Trip with Hayame"
-                            if (ui.renterTrip != null) {
-                                val host = renterBooking.cars?.owner?.full_name?.trim().orEmpty()
-                                HomeTripProgressSection(icon = Icons.Outlined.DirectionsCar, title = "Your trip", onClick = onOpenTrips) {
-                                    HomeTripProgressRow(
-                                        title = title,
-                                        detail = if (host.isNotBlank() && !host.equals("Host", ignoreCase = true)) "Hosted by $host" else null,
-                                        progress = tripProgressFraction(renterBooking, ui.nowMillis),
-                                        footnote = tripReturnLine("Return by", renterBooking, ui.nowMillis),
-                                    )
-                                }
-                            } else {
-                                val today = remember(ui.nowMillis) { LocalDate.now() }
-                                HomeTripProgressSection(icon = Icons.Outlined.CalendarMonth, title = "Your next trip", onClick = onOpenTrips) {
-                                    HomeTripProgressRow(
-                                        title = title,
-                                        detail = listOf("Pick-up ${tripDateInWords(renterBooking.start_date)}", tripStartsInLabel(renterBooking, today))
-                                            .filter { it.isNotBlank() }
-                                            .joinToString(" · "),
-                                        progress = null,
-                                        footnote = "",
-                                    )
-                                }
-                            }
-                        }
-                    }
+                    HomeTripProgressPages(ui = ui, onOpenHostOngoing = onOpenHostOngoing, onOpenTrips = onOpenTrips)
                 }
             }
         }
@@ -328,56 +287,150 @@ internal fun HomeTripProgressCard(
 }
 
 @Composable
-private fun HomeTripProgressSection(
-    icon: ImageVector,
-    title: String,
-    onClick: () -> Unit,
-    content: @Composable ColumnScope.() -> Unit,
+private fun HomeTripProgressPages(
+    ui: HomeTripProgressUi,
+    onOpenHostOngoing: () -> Unit,
+    onOpenTrips: () -> Unit,
 ) {
+    val pages = ui.pages
+    fun open(page: HomeTripPage) = if (page.kind == HomeTripPageKind.HostCarOut) onOpenHostOngoing() else onOpenTrips()
+
+    if (pages.size <= 1) {
+        // One trip: just the page, nothing to swipe and no dots.
+        pages.firstOrNull()?.let { page ->
+            HomeTripProgressPage(page = page, nowMillis = ui.nowMillis, isCurrent = true, onClick = { open(page) })
+        }
+        return
+    }
+
+    val pagerState = rememberPagerState(pageCount = { pages.size })
+    // A trip ended while a later page was showing: stay on the last one there is.
+    LaunchedEffect(pages.size) {
+        if (pagerState.currentPage > pages.lastIndex) pagerState.scrollToPage(pages.lastIndex)
+    }
+    Column {
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier.fillMaxWidth(),
+            // Every page is measured, so the card is as tall as its tallest page and does
+            // not change height from one swipe to the next.
+            beyondViewportPageCount = pages.size,
+            verticalAlignment = Alignment.Top,
+            key = { index -> pages.getOrNull(index)?.key ?: index },
+        ) { index ->
+            val page = pages.getOrNull(index) ?: return@HorizontalPager
+            HomeTripProgressPage(
+                page = page,
+                nowMillis = ui.nowMillis,
+                isCurrent = pagerState.currentPage == index,
+                onClick = { open(page) },
+            )
+        }
+        HomeTripProgressDots(
+            current = pagerState.currentPage.coerceIn(0, pages.lastIndex),
+            total = pages.size,
+            modifier = Modifier.align(Alignment.CenterHorizontally).padding(bottom = 10.dp),
+        )
+    }
+}
+
+/**
+ * One trip: a small header saying whose it is, the car, who it is with, the time left, the
+ * bar and the dates. A trip that has not started has one line and no bar. The whole page is
+ * one element for a screen reader, and one tap target.
+ */
+@Composable
+private fun HomeTripProgressPage(page: HomeTripPage, nowMillis: Long, isCurrent: Boolean, onClick: () -> Unit) {
     val colors = LocalHayameColors.current
+    val booking = page.booking
+    val out = page.kind != HomeTripPageKind.NextTrip
+    val icon: ImageVector
+    val header: String
+    val title: String
+    val detail: String
+    val footnote: String
+    when (page.kind) {
+        HomeTripPageKind.HostCarOut -> {
+            icon = Icons.Outlined.Key
+            header = "YOUR CAR IS OUT"
+            title = booking.cars?.title?.trim().takeUnless { it.isNullOrBlank() } ?: "Hayame listing"
+            detail = tripRenterLine(booking)
+            footnote = "Picked up ${tripDateInWords(booking.start_date)} · Back ${tripDateInWords(booking.end_date)}"
+        }
+        HomeTripPageKind.OwnTrip -> {
+            val host = booking.cars?.owner?.full_name?.trim().orEmpty()
+            icon = Icons.Outlined.DirectionsCar
+            header = "YOUR TRIP"
+            title = booking.cars?.title?.trim().takeUnless { it.isNullOrBlank() } ?: "Trip with Hayame"
+            detail = if (host.isNotBlank() && !host.equals("Host", ignoreCase = true)) "Hosted by $host" else ""
+            footnote = "Return by ${tripDateInWords(booking.end_date)}"
+        }
+        HomeTripPageKind.NextTrip -> {
+            val today = remember(nowMillis) { LocalDate.now() }
+            icon = Icons.Outlined.CalendarMonth
+            header = "YOUR NEXT TRIP"
+            title = booking.cars?.title?.trim().takeUnless { it.isNullOrBlank() } ?: "Trip with Hayame"
+            detail = listOf("Pick-up ${tripDateInWords(booking.start_date)}", tripStartsInLabel(booking, today))
+                .filter { it.isNotBlank() }
+                .joinToString(" · ")
+            footnote = ""
+        }
+    }
+    val timeLeft = if (out) tripTimeLeftLabel(booking, nowMillis) else ""
+    // The bar fills the first time its page is the one on screen, then stays filled.
+    var revealed by remember { mutableStateOf(isCurrent) }
+    LaunchedEffect(isCurrent) { if (isCurrent) revealed = true }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier.size(30.dp).background(colors.brandBlue.copy(alpha = 0.14f), RoundedCornerShape(10.dp)),
-            ) {
-                Icon(icon, contentDescription = null, tint = colors.brandBlue, modifier = Modifier.size(16.dp))
-            }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, contentDescription = null, tint = colors.brandBlue, modifier = Modifier.size(14.dp))
             Text(
-                title,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = colors.brandNavy,
+                header,
+                style = MaterialTheme.typography.labelLarge,
+                letterSpacing = 0.8.sp,
+                color = colors.mutedText,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = colors.mutedText.copy(alpha = 0.7f), modifier = Modifier.size(20.dp))
+            Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = colors.mutedText.copy(alpha = 0.7f), modifier = Modifier.size(18.dp))
         }
-        content()
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = colors.brandNavy, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(detail, style = MaterialTheme.typography.bodySmall, color = colors.mutedText, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                if (timeLeft.isNotBlank()) {
+                    Text(timeLeft, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = colors.brandNavy, maxLines = 1)
+                }
+            }
+        }
+        if (out) TripProgressBar(tripProgressFraction(booking, nowMillis), visible = revealed)
+        if (footnote.isNotBlank()) {
+            Text(footnote, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = colors.mutedText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 
-/** Car title, who it is with, the bar, and when it is back. No bar for a trip that has not started. */
+/** Page dots under the pager: the current one brand blue and a little wider. Read out as "Trip 2 of 3". */
 @Composable
-private fun HomeTripProgressRow(title: String, detail: String?, progress: Float?, footnote: String) {
+private fun HomeTripProgressDots(current: Int, total: Int, modifier: Modifier = Modifier) {
     val colors = LocalHayameColors.current
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold, color = colors.brandNavy, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (!detail.isNullOrBlank()) {
-                Text(detail, style = MaterialTheme.typography.bodySmall, color = colors.mutedText, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
-        if (progress != null) TripProgressBar(progress)
-        if (footnote.isNotBlank()) {
-            Text(footnote, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = colors.mutedText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Row(
+        modifier = modifier.semantics(mergeDescendants = true) { contentDescription = "Trip ${current + 1} of $total" },
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        repeat(total) { index ->
+            val active = index == current
+            val width by animateDpAsState(if (active) 16.dp else 6.dp, tween(220, easing = FastOutSlowInEasing), label = "trip-dot-width")
+            val color by animateColorAsState(if (active) colors.brandBlue else colors.mutedText.copy(alpha = 0.3f), tween(220), label = "trip-dot-color")
+            Box(modifier = Modifier.size(width = width, height = 6.dp).background(color, CircleShape))
         }
     }
 }

@@ -995,6 +995,8 @@ struct HomeTripProgressCard: View {
     /// placeholder appear while bookings load, so Home never jumps for everyone else.
     @AppStorage("hayame.trip_progress_seen") private var seenLastTime = false
     @State private var now = Date()
+    /// The trip page in view, when there are several to swipe through.
+    @State private var currentPageID: String?
     private let clock = Timer.publish(every: 60, on: .main, in: .common).autoconnect()
 
     private var hosted: [Booking] {
@@ -1041,79 +1043,44 @@ struct HomeTripProgressCard: View {
         }
     }
 
+    /// One trip on the card. With several, each is a page the person swipes through.
+    private struct TripPage: Identifiable {
+        enum Kind: String { case host, trip, next }
+        let kind: Kind
+        let booking: Booking
+        var id: String { "\(kind.rawValue)-\(booking.id)" }
+    }
+
+    private var pages: [TripPage] {
+        var list = hosted.map { TripPage(kind: .host, booking: $0) }
+        list += onTrip.map { TripPage(kind: .trip, booking: $0) }
+        // The next trip is only worth a page when the person is not already on one.
+        if onTrip.isEmpty, let nextTrip {
+            list.append(TripPage(kind: .next, booking: nextTrip))
+        }
+        return list
+    }
+
     private var card: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            if !hosted.isEmpty {
-                Button {
-                    HayameHaptics.select()
-                    appState.openHostOngoingBookings()
-                } label: {
-                    VStack(alignment: .leading, spacing: 12) {
-                        sectionHeader(hosted.count == 1 ? "YOUR CAR IS OUT" : "YOUR CARS OUT NOW", icon: "key.fill")
-                        ForEach(hosted.prefix(2)) { booking in
-                            TripProgressLine(booking: booking, asHost: true, now: now)
-                        }
-                        if hosted.count > 2 {
-                            Text("+\(hosted.count - 2) more out now")
-                                .font(.hayame(size: 12, weight: .bold))
-                                .foregroundStyle(HayameTheme.mutedText)
+        let pages = self.pages
+        return VStack(alignment: .leading, spacing: 12) {
+            if pages.count == 1, let only = pages.first {
+                pageView(only)
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(alignment: .top, spacing: 0) {
+                        ForEach(pages) { page in
+                            pageView(page)
+                                .containerRelativeFrame(.horizontal)
+                                .id(page.id)
                         }
                     }
-                    .contentShape(Rectangle())
+                    .scrollTargetLayout()
                 }
-                .buttonStyle(HayamePressableStyle(scale: 0.985))
-                .accessibilityHint("Opens your bookings in hosting")
-            }
+                .scrollTargetBehavior(.paging)
+                .scrollPosition(id: $currentPageID)
 
-            if !hosted.isEmpty && (!onTrip.isEmpty || nextTrip != nil) {
-                Rectangle()
-                    .fill(HayameTheme.cardStroke)
-                    .frame(height: 1)
-            }
-
-            if !onTrip.isEmpty {
-                Button {
-                    HayameHaptics.select()
-                    appState.renterTab = .trips
-                } label: {
-                    VStack(alignment: .leading, spacing: 12) {
-                        sectionHeader("YOUR TRIP", icon: "car.fill")
-                        ForEach(onTrip.prefix(2)) { booking in
-                            TripProgressLine(booking: booking, asHost: false, now: now)
-                        }
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(HayamePressableStyle(scale: 0.985))
-                .accessibilityHint("Opens your trips")
-            } else if let nextTrip {
-                Button {
-                    HayameHaptics.select()
-                    appState.renterTab = .trips
-                } label: {
-                    VStack(alignment: .leading, spacing: 8) {
-                        sectionHeader("YOUR NEXT TRIP", icon: "calendar")
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Text(nextTrip.carTitle)
-                                .font(.hayame(size: 15, weight: .bold))
-                                .foregroundStyle(HayameTheme.brandNavy)
-                                .lineLimit(1)
-                            Spacer(minLength: 6)
-                            Text(nextTrip.timeUntilLabel(now: now))
-                                .font(.hayame(size: 12, weight: .bold))
-                                .foregroundStyle(HayameTheme.brandBlue)
-                                .lineLimit(1)
-                        }
-                        Text("Pick-up \(nextTrip.startDate.hayameDateLabel()) \u{00B7} Return by \(nextTrip.endDate.hayameDateLabel())")
-                            .font(.hayame(size: 12, weight: .medium))
-                            .foregroundStyle(HayameTheme.mutedText)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.85)
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(HayamePressableStyle(scale: 0.985))
-                .accessibilityHint("Opens your trips")
+                pageDots(pages)
             }
         }
         .padding(16)
@@ -1125,6 +1092,68 @@ struct HomeTripProgressCard: View {
                 .strokeBorder(HayameTheme.cardStroke, lineWidth: 1)
         )
         .shadow(color: HayameTheme.cardShadow, radius: 10, x: 0, y: 5)
+    }
+
+    @ViewBuilder
+    private func pageView(_ page: TripPage) -> some View {
+        let booking = page.booking
+        Button {
+            HayameHaptics.select()
+            if page.kind == .host {
+                appState.openHostOngoingBookings()
+            } else {
+                appState.renterTab = .trips
+            }
+        } label: {
+            VStack(alignment: .leading, spacing: page.kind == .next ? 8 : 12) {
+                switch page.kind {
+                case .host:
+                    sectionHeader("YOUR CAR IS OUT", icon: "key.fill")
+                    TripProgressLine(booking: booking, asHost: true, now: now)
+                case .trip:
+                    sectionHeader("YOUR TRIP", icon: "car.fill")
+                    TripProgressLine(booking: booking, asHost: false, now: now)
+                case .next:
+                    sectionHeader("YOUR NEXT TRIP", icon: "calendar")
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(booking.carTitle)
+                            .font(.hayame(size: 15, weight: .bold))
+                            .foregroundStyle(HayameTheme.brandNavy)
+                            .lineLimit(1)
+                        Spacer(minLength: 6)
+                        Text(booking.timeUntilLabel(now: now))
+                            .font(.hayame(size: 12, weight: .bold))
+                            .foregroundStyle(HayameTheme.brandBlue)
+                            .lineLimit(1)
+                    }
+                    Text("Pick-up \(booking.startDate.hayameDateLabel()) \u{00B7} Return by \(booking.endDate.hayameDateLabel())")
+                        .font(.hayame(size: 12, weight: .medium))
+                        .foregroundStyle(HayameTheme.mutedText)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(HayamePressableStyle(scale: 0.985))
+        .accessibilityHint(page.kind == .host ? "Opens your bookings in hosting" : "Opens your trips")
+    }
+
+    /// Which page is showing: the current one is wider and brand blue.
+    private func pageDots(_ pages: [TripPage]) -> some View {
+        let currentIndex = pages.firstIndex { $0.id == currentPageID } ?? 0
+        return HStack(spacing: 6) {
+            ForEach(Array(pages.enumerated()), id: \.element.id) { index, _ in
+                Capsule()
+                    .fill(index == currentIndex ? HayameTheme.brandBlue : HayameTheme.mutedText.opacity(0.3))
+                    .frame(width: index == currentIndex ? 18 : 6, height: 6)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .animation(HayameMotion.snappy, value: currentIndex)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Trip \(currentIndex + 1) of \(pages.count)")
     }
 
     private func sectionHeader(_ title: String, icon: String) -> some View {
