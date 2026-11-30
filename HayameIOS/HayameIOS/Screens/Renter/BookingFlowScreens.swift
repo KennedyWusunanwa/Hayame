@@ -11,6 +11,7 @@ import SwiftUI
 struct BookingSheet: View {
     @EnvironmentObject private var appState: AppState
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     let car: Car
     /// Set when the sheet was opened from a saved checkout; keeps the draft
@@ -348,6 +349,9 @@ struct BookingSheet: View {
                     bottomBar
                 }
             }
+            // On a wide screen shown full size, checkout keeps a comfortable
+            // column instead of stretching its fields across the display.
+            .frame(maxWidth: sizeClass == .regular ? 680 : .infinity)
 
             if let successBookingID {
                 BookingSuccessStage(

@@ -24,6 +24,8 @@ enum TripsSegment: String, CaseIterable, Identifiable {
 
 struct TripsScreen: View {
     @EnvironmentObject private var appState: AppState
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @State private var contentWidth: CGFloat = 0
     @State private var segment: TripsSegment = .upcoming
     @State private var activeChatTarget: TripChatTarget?
     @State private var activeVehicle: Car?
@@ -34,6 +36,11 @@ struct TripsScreen: View {
     private var visibleBookings: [Booking] {
         appState.renterBookings.filter { $0.paymentStatus == .paid }
     }
+
+    /// The iPhone Duo's inner display (or any wide screen).
+    private var isWide: Bool { sizeClass == .regular }
+    /// Room for the next trip beside the others.
+    private var isRoomy: Bool { isWide && contentWidth >= 820 }
 
     /// Soonest first, so the hero is always the trip that is closest.
     private var upcoming: [Booking] {
@@ -155,7 +162,8 @@ struct TripsScreen: View {
 
                     Color.clear.frame(height: 8)
                 }
-                .padding(16)
+                .padding(HayameWide.pagePadding(isWide))
+                .hayameReadsWidth($contentWidth)
                 .animation(HayameMotion.settle, value: appState.resumableCheckout)
                 .animation(HayameMotion.settle, value: appState.paymentFlowNotice)
                 .animation(HayameMotion.settle, value: awaitingCarConfirmation.map(\.id))
@@ -220,6 +228,44 @@ struct TripsScreen: View {
     private var segmentContent: some View {
         switch segment {
         case .upcoming:
+            if isRoomy, let nextTrip {
+                // Wide: the next trip on the left, everything else coming up beside it.
+                HStack(alignment: .top, spacing: 20) {
+                    NextTripHeroCard(
+                        booking: nextTrip,
+                        car: car(for: nextTrip),
+                        isHighlighted: highlightedBookingID == nextTrip.id,
+                        onOpenVehicle: { activeVehicle = $0 },
+                        onMessage: { openBookingChat(for: nextTrip) },
+                        onDispute: { disputeBooking = nextTrip }
+                    )
+                    .id(nextTrip.id)
+                    .coachMark("trips.card")
+                    .hayameAppear(index: 0)
+                    .frame(maxWidth: otherUpcoming.isEmpty ? 640 : .infinity, alignment: .topLeading)
+
+                    if !otherUpcoming.isEmpty {
+                        VStack(alignment: .leading, spacing: 16) {
+                            TripsSectionTitle(title: "Also coming up", count: otherUpcoming.count)
+                                .hayameAppear(index: 1)
+                            ForEach(Array(otherUpcoming.enumerated()), id: \.element.id) { index, booking in
+                                TripCard(
+                                    booking: booking,
+                                    car: car(for: booking),
+                                    variant: .upcoming,
+                                    isHighlighted: highlightedBookingID == booking.id,
+                                    onOpenVehicle: { activeVehicle = $0 },
+                                    onMessage: { openBookingChat(for: booking) },
+                                    onDispute: { disputeBooking = booking }
+                                )
+                                .id(booking.id)
+                                .hayameAppear(index: index + 2)
+                            }
+                        }
+                        .frame(width: min(440, max(360, contentWidth * 0.42)))
+                    }
+                }
+            } else {
             VStack(alignment: .leading, spacing: 16) {
                 if let nextTrip {
                     NextTripHeroCard(
@@ -263,8 +309,26 @@ struct TripsScreen: View {
                     .hayameAppear(index: 0)
                 }
             }
+            }
 
         case .past:
+            if isRoomy, !past.isEmpty {
+                HayameAdaptiveGrid(minimum: 380, maximum: 620, spacing: 16) {
+                    ForEach(Array(past.enumerated()), id: \.element.id) { index, booking in
+                        TripCard(
+                            booking: booking,
+                            car: car(for: booking),
+                            variant: .past,
+                            isHighlighted: highlightedBookingID == booking.id,
+                            onOpenVehicle: { activeVehicle = $0 },
+                            onMessage: { openBookingChat(for: booking) },
+                            onDispute: { disputeBooking = booking }
+                        )
+                        .id(booking.id)
+                        .hayameAppear(index: index)
+                    }
+                }
+            } else {
             VStack(alignment: .leading, spacing: 12) {
                 if past.isEmpty {
                     TripsEmptyState(
@@ -291,6 +355,7 @@ struct TripsScreen: View {
                         .hayameAppear(index: index)
                     }
                 }
+            }
             }
         }
     }
@@ -1560,6 +1625,10 @@ enum SavedSort: String, CaseIterable, Identifiable {
 
 struct FavoritesScreen: View {
     @EnvironmentObject private var appState: AppState
+    @Environment(\.horizontalSizeClass) private var sizeClass
+
+    /// The iPhone Duo's inner display: as many columns as fit.
+    private var isWide: Bool { sizeClass == .regular }
     @AppStorage("hayame.saved_layout_mode") private var layoutRawValue = ExploreLayoutMode.grid.rawValue
     @AppStorage("hayame.saved_sort") private var sortRawValue = SavedSort.newest.rawValue
     @State private var instantOnly = false
@@ -1694,6 +1763,17 @@ struct FavoritesScreen: View {
                             .frame(maxWidth: .infinity)
                             .padding(22)
                             .transition(.opacity)
+                        } else if isWide {
+                            HayameAdaptiveGrid(
+                                minimum: layoutMode == .grid ? 220 : 400,
+                                maximum: layoutMode == .grid ? 340 : 640,
+                                spacing: layoutMode == .grid ? columnSpacing : 12
+                            ) {
+                                ForEach(Array(savedCars.enumerated()), id: \.element.id) { index, car in
+                                    savedCard(car, layout: layoutMode)
+                                        .hayameAppear(index: index + 2)
+                                }
+                            }
                         } else if layoutMode == .grid {
                             VStack(spacing: columnSpacing) {
                                 ForEach(Array(gridRows.enumerated()), id: \.offset) { rowIndex, row in
@@ -1721,7 +1801,7 @@ struct FavoritesScreen: View {
 
                     Color.clear.frame(height: 8)
                 }
-                .padding(16)
+                .padding(HayameWide.pagePadding(isWide))
                 .animation(HayameMotion.settle, value: savedCars.map(\.id))
                 .animation(HayameMotion.settle, value: layoutRawValue)
                 .animation(HayameMotion.settle, value: sortRawValue)

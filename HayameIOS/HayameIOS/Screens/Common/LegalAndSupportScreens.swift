@@ -4,6 +4,9 @@ import PhotosUI
 import UIKit
 
 struct ContactScreen: View {
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    private var isWide: Bool { sizeClass == .regular }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
@@ -20,7 +23,7 @@ struct ContactScreen: View {
                 .foregroundStyle(HayameTheme.brandNavy)
                 .hayameCard()
             }
-            .padding(16)
+            .supportPageColumn(isWide, maxWidth: 640)
         }
         .background(HayameTheme.pageBackground)
         .navigationTitle("Contact")
@@ -51,9 +54,12 @@ struct CancellationPolicyScreen: View {
 
 struct HostPublicProfileScreen: View {
     @EnvironmentObject private var appState: AppState
+    @Environment(\.horizontalSizeClass) private var sizeClass
     let hostName: String
     let hostAvatar: String?
     let hostCars: [Car]
+
+    private var isWide: Bool { sizeClass == .regular }
 
     /// The host's cars as they are now, so pull to refresh picks up changes.
     private var listedCars: [Car] {
@@ -103,7 +109,7 @@ struct HostPublicProfileScreen: View {
                     }
                 }
             }
-            .padding(16)
+            .supportPageColumn(isWide, maxWidth: 720)
         }
         .background(HayameTheme.pageBackground)
         .refreshable {
@@ -148,6 +154,9 @@ struct HostPublicProfileScreen: View {
 }
 
 struct MarketingPagesListScreen: View {
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    private var isWide: Bool { sizeClass == .regular }
+
     private struct MarketingPage: Identifiable {
         let id = UUID()
         let title: String
@@ -200,7 +209,7 @@ struct MarketingPagesListScreen: View {
                     .buttonStyle(.plain)
                 }
             }
-            .padding(16)
+            .supportPageColumn(isWide, maxWidth: 720)
         }
         .background(HayameTheme.pageBackground)
         .navigationTitle("Marketing")
@@ -241,6 +250,7 @@ private struct SafariView: UIViewControllerRepresentable {
 
 struct BecomeHostScreen: View {
     @EnvironmentObject private var appState: AppState
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.dismiss) private var dismiss
 
     @State private var fullName = ""
@@ -270,6 +280,7 @@ struct BecomeHostScreen: View {
     @State private var submissionErrorMessage = ""
 
     private let idTypes = ["Ghana Card", "NHIS", "Voters ID", "Driving Licence"]
+    private var isWide: Bool { sizeClass == .regular }
     private var isUploading: Bool { isUploadingIDFront || isUploadingIDBack || isUploadingFace }
     private var isApplicationUnderReview: Bool {
         appState.hostAccessState == .pending || appState.hostApplication?.status == .pending
@@ -495,7 +506,7 @@ struct BecomeHostScreen: View {
                     .opacity((canSubmit && !isSubmittingApplication) ? 1 : 0.55)
                 }
             }
-            .padding(16)
+            .supportPageColumn(isWide, maxWidth: 640)
         }
         .background(HayameTheme.pageBackground)
         .refreshable {
@@ -657,6 +668,17 @@ struct BecomeHostScreen: View {
             let message = AppState.userFacingMessage(error, fallback: "Something went wrong. Please try again.")
             uploadErrorMessage = message.isEmpty ? "Unable to upload face photo." : message
         }
+    }
+}
+
+private extension View {
+    /// Page margins and, on a wide screen, one centred column at a readable
+    /// width so forms and lists never stretch across the display. A phone
+    /// keeps its usual 16-point margins.
+    func supportPageColumn(_ isWide: Bool, maxWidth: CGFloat) -> some View {
+        padding(HayameWide.pagePadding(isWide))
+            .frame(maxWidth: isWide ? maxWidth + HayameWide.pagePadding(true) * 2 : .infinity)
+            .frame(maxWidth: .infinity)
     }
 }
 

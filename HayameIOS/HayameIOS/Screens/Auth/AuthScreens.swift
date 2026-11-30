@@ -4,30 +4,84 @@ import Security
 
 struct AuthFlowScreen: View {
     @EnvironmentObject private var appState: AppState
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var selectedTab: AuthTab
+    @State private var containerWidth: CGFloat = 0
 
     init(initialTab: AuthTab = .login) {
         _selectedTab = State(initialValue: initialTab)
     }
 
+    /// Wide screens: the brand on one side and the form, at a phone-like
+    /// width, on the other. The form is the same view either way, so anything
+    /// typed survives opening or closing the phone.
+    private var formWidth: CGFloat { containerWidth >= 1000 ? 480 : 420 }
+    private var brandPanelWidth: CGFloat { containerWidth - formWidth }
+    private var showsBrandPanel: Bool { sizeClass == .regular && brandPanelWidth >= 300 }
+
     var body: some View {
         NavigationStack {
-            VStack(spacing: 0) {
-                if selectedTab == .login {
-                    LoginScreenView(
-                        goToSignup: { selectedTab = .signup },
-                        onContinueAsGuest: { appState.continueAsGuest() }
-                    )
-                } else {
-                    SignupScreenView(
-                        goToLogin: { selectedTab = .login },
-                        onContinueAsGuest: { appState.continueAsGuest() }
-                    )
+            HStack(spacing: 0) {
+                if showsBrandPanel {
+                    AuthBrandPanel(isRoomy: brandPanelWidth >= 500)
+                        .transition(.opacity)
                 }
+
+                VStack(spacing: 0) {
+                    if selectedTab == .login {
+                        LoginScreenView(
+                            goToSignup: { selectedTab = .signup },
+                            onContinueAsGuest: { appState.continueAsGuest() }
+                        )
+                    } else {
+                        SignupScreenView(
+                            goToLogin: { selectedTab = .login },
+                            onContinueAsGuest: { appState.continueAsGuest() }
+                        )
+                    }
+                }
+                .frame(width: showsBrandPanel ? formWidth : nil)
             }
             .background(HayameTheme.pageBackground.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
+            .onGeometryChange(for: CGFloat.self) { proxy in
+                proxy.size.width
+            } action: { width in
+                containerWidth = width
+            }
         }
+    }
+}
+
+/// The brand side of the sign-in screen on a wide screen: the website's own
+/// promise on a calm field of brand blue, joining the blue band above the form.
+private struct AuthBrandPanel: View {
+    /// Room for the large headline; a narrower panel (the screen held upright) gets a smaller one.
+    var isRoomy = true
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Rent a car, anytime,")
+                    .foregroundStyle(.white)
+                Text("anywhere in Ghana.")
+                    .foregroundStyle(.white.opacity(0.7))
+            }
+            .font(.hayame(size: isRoomy ? 40 : 30, weight: .bold))
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+
+            Text("Real cars from verified local hosts. Pay with Mobile Money, card or bank transfer.")
+                .font(.hayame(size: isRoomy ? 16 : 15, weight: .medium))
+                .foregroundStyle(.white.opacity(0.82))
+                .lineSpacing(4)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: 420, alignment: .leading)
+        }
+        .padding(.horizontal, isRoomy ? 44 : 32)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .background(HayameTheme.authHeaderBackground.ignoresSafeArea())
     }
 }
 

@@ -46,6 +46,10 @@ struct CarDetailScreen: View {
     }
 
     private let heroHeight: CGFloat = 400
+    @Environment(\.horizontalSizeClass) private var sizeClass
+
+    /// The iPhone Duo's inner display (or any wide screen).
+    private var isWide: Bool { sizeClass == .regular }
 
     // MARK: Derived
 
@@ -176,115 +180,19 @@ struct CarDetailScreen: View {
     }
 
     var body: some View {
-        ZStack(alignment: .top) {
-            ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 0) {
-                    heroGallery
-                        .coachMark("detail.photos")
-                        .coachTour(.carDetail)
-                        .background(
-                            GeometryReader { proxy in
-                                Color.clear.preference(
-                                    key: DetailHeroBottomKey.self,
-                                    value: proxy.frame(in: .named("carDetailScroll")).maxY
-                                )
-                            }
-                        )
-
-                    titleBlock
-                        .padding(.horizontal, 16)
-                        .padding(.top, 18)
-                        .padding(.bottom, 14)
-                        .hayameAppear(index: 0)
-
-                    specChips
-                        .padding(.bottom, 18)
-                        .hayameAppear(index: 1)
-
-                    sectionBand
-
-                    tripSection
-                        .padding(16)
-                        .hayameAppear(index: 2)
-
-                    sectionBand
-
-                    priceSection
-                        .padding(16)
-                        .hayameAppear(index: 3)
-
-                    sectionBand
-
-                    hostSection
-                        .padding(16)
-                        .hayameAppear(index: 4)
-
-                    sectionBand
-
-                    descriptionSection
-                        .padding(16)
-                    featuresSection
-                        .padding(.horizontal, 16)
-                        .padding(.bottom, 16)
-
-                    sectionBand
-
-                    reviewsSection
-                        .padding(16)
-
-                    sectionBand
-
-                    policySection
-                        .padding(16)
-
-                    Color.clear.frame(height: 24)
-                }
+        GeometryReader { geometry in
+            // Two panes once there is room for both: the car on one side, the
+            // booking panel on the other, always in view. On the folded phone
+            // (and on a wide screen held upright) it is the familiar single column.
+            if isWide && geometry.size.width >= 860 {
+                wideLayout(width: geometry.size.width)
+            } else {
+                compactLayout
             }
-            .ignoresSafeArea(edges: .top)
-            .coordinateSpace(name: "carDetailScroll")
-            .refreshable {
-                await appState.refreshCarDetail(carID: seedCar.id)
-                await loadBookingAvailabilityWindow()
-            }
-            .onPreferenceChange(DetailHeroBottomKey.self) { heroBottom in
-                let scrolled = heroBottom < 140
-                guard scrolled != heroScrolledAway else { return }
-                withAnimation(.easeInOut(duration: 0.2)) { heroScrolledAway = scrolled }
-            }
-
-            floatingControls
-                .padding(.horizontal, 16)
-                .padding(.top, 6)
-                .padding(.bottom, 6)
-                .background(alignment: .top) {
-                    (heroScrolledAway ? HayameTheme.cardBackground : Color.clear)
-                        .ignoresSafeArea(edges: .top)
-                }
-                .overlay(alignment: .bottom) {
-                    Rectangle()
-                        .fill(HayameTheme.cardStroke)
-                        .frame(height: 1)
-                        .opacity(heroScrolledAway ? 1 : 0)
-                }
         }
         .background(HayameTheme.pageBackground.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         .navigationBarBackButtonHidden(true)
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            VStack(spacing: 8) {
-                if showFloatingBookingBar, let resumable = appState.resumableCheckout(forCar: car.id) {
-                    ResumeCheckoutStrip(resumable: resumable) {
-                        resumeTarget = resumable
-                    }
-                    .padding(.horizontal, 16)
-                }
-                if showFloatingBookingBar {
-                    bottomBar
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                }
-            }
-            .animation(HayameMotion.settle, value: appState.resumableCheckout)
-        }
         .resumeCheckoutPresenter(target: $resumeTarget)
         .sheet(isPresented: $showBookingSheet) {
             if let bookingSheetDraft {
@@ -415,6 +323,251 @@ struct CarDetailScreen: View {
                 tripUseCity = options.first ?? tripUseCity
             }
         }
+    }
+
+    // MARK: Layouts
+
+    /// The phone layout: photo across the top, sections below, booking bar at the bottom.
+    private var compactLayout: some View {
+        ZStack(alignment: .top) {
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 0) {
+                    heroGallery
+                        .coachMark("detail.photos")
+                        .coachTour(.carDetail)
+                        .background(
+                            GeometryReader { proxy in
+                                Color.clear.preference(
+                                    key: DetailHeroBottomKey.self,
+                                    value: proxy.frame(in: .named("carDetailScroll")).maxY
+                                )
+                            }
+                        )
+
+                    titleBlock
+                        .padding(.horizontal, 16)
+                        .padding(.top, 18)
+                        .padding(.bottom, 14)
+                        .hayameAppear(index: 0)
+
+                    specChips
+                        .padding(.bottom, 18)
+                        .hayameAppear(index: 1)
+
+                    sectionBand
+
+                    tripSection
+                        .padding(16)
+                        .hayameAppear(index: 2)
+
+                    sectionBand
+
+                    priceSection
+                        .padding(16)
+                        .hayameAppear(index: 3)
+
+                    sectionBand
+
+                    hostSection
+                        .padding(16)
+                        .hayameAppear(index: 4)
+
+                    sectionBand
+
+                    descriptionSection
+                        .padding(16)
+                    featuresSection
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 16)
+
+                    sectionBand
+
+                    reviewsSection
+                        .padding(16)
+
+                    sectionBand
+
+                    policySection
+                        .padding(16)
+
+                    Color.clear.frame(height: 24)
+                }
+            }
+            .ignoresSafeArea(edges: .top)
+            .coordinateSpace(name: "carDetailScroll")
+            .refreshable {
+                await appState.refreshCarDetail(carID: seedCar.id)
+                await loadBookingAvailabilityWindow()
+            }
+            .onPreferenceChange(DetailHeroBottomKey.self) { heroBottom in
+                let scrolled = heroBottom < 140
+                guard scrolled != heroScrolledAway else { return }
+                withAnimation(.easeInOut(duration: 0.2)) { heroScrolledAway = scrolled }
+            }
+
+            floatingControls
+                .padding(.horizontal, 16)
+                .padding(.top, 6)
+                .padding(.bottom, 6)
+                .background(alignment: .top) {
+                    (heroScrolledAway ? HayameTheme.cardBackground : Color.clear)
+                        .ignoresSafeArea(edges: .top)
+                }
+                .overlay(alignment: .bottom) {
+                    Rectangle()
+                        .fill(HayameTheme.cardStroke)
+                        .frame(height: 1)
+                        .opacity(heroScrolledAway ? 1 : 0)
+                }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 8) {
+                if showFloatingBookingBar, let resumable = appState.resumableCheckout(forCar: car.id) {
+                    ResumeCheckoutStrip(resumable: resumable) {
+                        resumeTarget = resumable
+                    }
+                    .padding(.horizontal, 16)
+                }
+                if showFloatingBookingBar {
+                    bottomBar
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+            .animation(HayameMotion.settle, value: appState.resumableCheckout)
+        }
+    }
+
+    /// The big-screen layout: photos and the car on the left, the trip and its
+    /// price on the right with "Book now" always in reach.
+    private func wideLayout(width: CGFloat) -> some View {
+        HayameTwoPane(split: .secondary(min(440, max(360, width * 0.36)))) {
+            VStack(spacing: 0) {
+                wideTopBar
+                ScrollView(showsIndicators: false) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        heroGallery
+                            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                            .padding(.horizontal, 24)
+                            .padding(.top, 4)
+                            .coachMark("detail.photos")
+                            .coachTour(.carDetail)
+
+                        titleBlock
+                            .padding(.horizontal, 24)
+                            .padding(.top, 20)
+                            .padding(.bottom, 14)
+                            .hayameAppear(index: 0)
+
+                        specChips
+                            .padding(.leading, 8)
+                            .padding(.bottom, 20)
+                            .hayameAppear(index: 1)
+
+                        sectionBand
+                        hostSection
+                            .padding(24)
+                            .hayameAppear(index: 2)
+                        sectionBand
+                        descriptionSection
+                            .padding(24)
+                        featuresSection
+                            .padding(.horizontal, 24)
+                            .padding(.bottom, 24)
+                        sectionBand
+                        reviewsSection
+                            .padding(24)
+                        sectionBand
+                        policySection
+                            .padding(24)
+                        Color.clear.frame(height: 24)
+                    }
+                }
+                .refreshable {
+                    await appState.refreshCarDetail(carID: seedCar.id)
+                    await loadBookingAvailabilityWindow()
+                }
+            }
+        } secondary: {
+            VStack(spacing: 0) {
+                ScrollView(showsIndicators: false) {
+                    VStack(alignment: .leading, spacing: 22) {
+                        tripSection
+                            .hayameAppear(index: 1)
+                        Rectangle().fill(HayameTheme.cardStroke).frame(height: 1)
+                        priceSection
+                            .hayameAppear(index: 2)
+                        if let resumable = appState.resumableCheckout(forCar: car.id) {
+                            ResumeCheckoutStrip(resumable: resumable) {
+                                resumeTarget = resumable
+                            }
+                        }
+                    }
+                    .padding(22)
+                    .padding(.top, 52)
+                }
+                bottomBar
+            }
+            .background(HayameTheme.cardBackground.ignoresSafeArea())
+        }
+    }
+
+    /// Back, the car's name and the share and save buttons, fixed above the
+    /// scrolling content on the big-screen layout.
+    private var wideTopBar: some View {
+        HStack(spacing: 12) {
+            Button {
+                dismiss()
+            } label: {
+                Image(systemName: "arrow.left")
+                    .font(.hayame(size: 17, weight: .bold))
+                    .foregroundStyle(HayameTheme.brandNavy)
+                    .frame(width: 44, height: 44)
+                    .background(HayameTheme.fieldBackground, in: Circle())
+            }
+            .buttonStyle(HayamePressableStyle(scale: 0.9))
+            .accessibilityLabel("Back")
+
+            Text(car.displayTitle)
+                .font(.hayame(size: 17, weight: .bold))
+                .foregroundStyle(HayameTheme.brandNavy)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+            Button {
+                prepareListingShare()
+            } label: {
+                Group {
+                    if isPreparingShare {
+                        ProgressView().tint(HayameTheme.brandNavy)
+                    } else {
+                        Image(systemName: "square.and.arrow.up")
+                            .font(.hayame(size: 17, weight: .semibold))
+                    }
+                }
+                .foregroundStyle(HayameTheme.brandNavy)
+                .frame(width: 44, height: 44)
+                .background(HayameTheme.fieldBackground, in: Circle())
+            }
+            .buttonStyle(.plain)
+            .disabled(isPreparingShare)
+            .accessibilityLabel("Share \(car.displayTitle)")
+
+            Button {
+                HayameHaptics.light()
+                appState.toggleFavorite(carID: car.id)
+            } label: {
+                Image(systemName: isFavorite ? "heart.fill" : "heart")
+                    .font(.hayame(size: 17, weight: .semibold))
+                    .foregroundStyle(isFavorite ? HayameTheme.danger : HayameTheme.brandNavy)
+                    .frame(width: 44, height: 44)
+                    .background(HayameTheme.fieldBackground, in: Circle())
+                    .contentTransition(.symbolEffect(.replace))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(isFavorite ? "Remove from saved" : "Save")
+        }
+        .padding(.horizontal, 24)
+        .padding(.vertical, 10)
     }
 
     // MARK: Hero
@@ -1525,9 +1678,10 @@ enum CarPhotoGallery {
     /// page and the full-screen viewer, so a photo already seen opens at once.
     static let photoSize = CGSize(width: 660, height: 440)
 
-    static var photoPixelSize: CGSize {
-        let scale = UIScreen.main.scale
-        return CGSize(width: photoSize.width * scale, height: photoSize.height * scale)
+    /// The pixel size to ask for on a display of `scale` (read it from the
+    /// environment, never from `UIScreen.main`: iPhone Duo has two displays).
+    static func photoPixelSize(scale: CGFloat) -> CGSize {
+        CGSize(width: photoSize.width * scale, height: photoSize.height * scale)
     }
 }
 
@@ -1577,6 +1731,7 @@ struct GalleryPhoto: View {
     let urlString: String
     var fit = false
     var onDark = false
+    @Environment(\.displayScale) private var displayScale
 
     @State private var image: UIImage?
     @State private var failed = false
@@ -1612,7 +1767,7 @@ struct GalleryPhoto: View {
         }
         #endif
         let started = Date()
-        let loaded = await RemoteImagePipeline.shared.loadImage(from: url, targetPixelSize: CarPhotoGallery.photoPixelSize)
+        let loaded = await RemoteImagePipeline.shared.loadImage(from: url, targetPixelSize: CarPhotoGallery.photoPixelSize(scale: displayScale))
         guard !Task.isCancelled else { return }
         if let loaded {
             // Already on the phone: show it straight away. Otherwise fade it in over the placeholder.
@@ -1635,6 +1790,7 @@ struct CarPhotoPager: View {
     @Binding var index: Int
     var fit = false
     var onDark = false
+    @Environment(\.displayScale) private var displayScale
 
     @State private var position: Int?
 
@@ -1674,7 +1830,7 @@ struct CarPhotoPager: View {
             .filter { images.indices.contains($0) }
             .compactMap { RemoteImageURLResolver.resolve(images[$0]) }
         guard !urls.isEmpty else { return }
-        let size = CarPhotoGallery.photoPixelSize
+        let size = CarPhotoGallery.photoPixelSize(scale: displayScale)
         Task {
             await RemoteImagePipeline.shared.prefetch(urls: urls, limit: 3, targetPixelSize: size, maxConcurrent: 2)
         }

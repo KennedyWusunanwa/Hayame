@@ -36,6 +36,7 @@ struct DeleteAccountLink: View {
 }
 
 struct DeleteAccountSheet: View {
+    @Environment(\.horizontalSizeClass) private var wideSizeClass
     @EnvironmentObject private var appState: AppState
     @Environment(\.dismiss) private var dismiss
     /// Follows the phone's text size setting; the app face itself is fixed-size.
@@ -59,7 +60,16 @@ struct DeleteAccountSheet: View {
         ("arrow.uturn.backward.circle", "This cannot be undone. To use Hayame again you would need a new account.")
     ]
 
+    /// On a wide screen (the iPhone Duo inner display) the page keeps a comfortable
+    /// reading column; on a phone nothing changes.
     var body: some View {
+        pageContent
+            .frame(maxWidth: wideSizeClass == .regular ? 640 : .infinity)
+            .frame(maxWidth: .infinity)
+            .background(HayameTheme.pageBackground.ignoresSafeArea())
+    }
+
+    private var pageContent: some View {
         VStack(spacing: 0) {
             if let result {
                 confirmation(result)

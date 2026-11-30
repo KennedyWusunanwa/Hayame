@@ -417,7 +417,10 @@ final class AppState: ObservableObject {
     /// photos are decoded and cached, so screens never render with empty/spinner
     /// image slots.
     private func warmScreenshotImages(for cars: [Car]) async {
-        let scale = UIScreen.main.scale
+        // Debug screenshots only. The key window's own scale, not UIScreen.main.
+        let scale = UIApplication.shared.connectedScenes
+            .compactMap { ($0 as? UIWindowScene)?.keyWindow?.traitCollection.displayScale }
+            .first ?? 3
         func px(_ width: CGFloat, _ height: CGFloat) -> CGSize {
             CGSize(width: width * scale, height: height * scale)
         }
