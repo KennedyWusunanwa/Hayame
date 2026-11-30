@@ -32,6 +32,22 @@ export async function POST(req: Request) {
     });
 
     if (error || !data.session) {
+      // The apps log the user out on 401, so 401 is kept for one thing only: the
+      // refresh token itself was refused. If the auth service could not be
+      // reached or failed, that is 503: the session may be fine, try again later.
+      const status = Number((error as { status?: number } | null)?.status ?? 0);
+      const unreachable =
+        Boolean(error) &&
+        (status === 0 || status >= 500 || status === 429 || String((error as { name?: string }).name ?? "") === "AuthRetryableFetchError");
+      if (unreachable) {
+        return failJson({
+          error,
+          req,
+          route: "/api/mobile/auth/refresh",
+          status: 503,
+          userMessage: "We couldn't reach Hayame just now. Please try again.",
+        });
+      }
       return failJson({
         error,
         req,
@@ -50,7 +66,8 @@ export async function POST(req: Request) {
       error,
       req,
       route: "/api/mobile/auth/refresh",
-      status: 400,
+      // Something broke on our side, not the session: never a reason to log anyone out.
+      status: 503,
       userMessage: "We couldn't refresh your session. Please try again.",
     });
   }

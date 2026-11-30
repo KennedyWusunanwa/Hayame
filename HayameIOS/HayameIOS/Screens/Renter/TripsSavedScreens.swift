@@ -931,6 +931,236 @@ private struct TripCard: View {
     }
 }
 
+// MARK: - Trip progress
+
+/// One trip as a line: the car, who has it (or whose it is), a bar that fills
+/// as the trip goes on, and when the car is due back.
+struct TripProgressLine: View {
+    let booking: Booking
+    let asHost: Bool
+    let now: Date
+
+    @State private var shown: Double = 0
+
+    private var person: String {
+        if asHost {
+            let first = booking.renterName.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: " ").first.map(String.init) ?? ""
+            return first.isEmpty || first == "Guest" ? "with your renter" : "with \(first)"
+        }
+        let host = booking.hostName.trimmingCharacters(in: .whitespacesAndNewlines)
+        return host.isEmpty || host.caseInsensitiveCompare("Host") == .orderedSame ? "" : "Hosted by \(host)"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(booking.carTitle)
+                    .font(.hayame(size: 15, weight: .bold))
+                    .foregroundStyle(HayameTheme.brandNavy)
+                    .lineLimit(1)
+                if !person.isEmpty {
+                    Text(person)
+                        .font(.hayame(size: 12, weight: .medium))
+                        .foregroundStyle(HayameTheme.mutedText)
+                        .lineLimit(1)
+                        .layoutPriority(-1)
+                }
+                Spacer(minLength: 6)
+                Text(booking.timeLeftLabel(now: now))
+                    .font(.hayame(size: 12, weight: .bold))
+                    .foregroundStyle(HayameTheme.brandBlue)
+                    .lineLimit(1)
+                    .contentTransition(.numericText())
+            }
+            HayameProgressBar(fraction: shown, height: 6)
+            Text("Picked up \(booking.startDate.hayameDateLabel()) \u{00B7} \(asHost ? "Back" : "Return by") \(booking.endDate.hayameDateLabel())")
+                .font(.hayame(size: 12, weight: .medium))
+                .foregroundStyle(HayameTheme.mutedText)
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+        }
+        .accessibilityElement(children: .combine)
+        .onAppear { shown = booking.tripProgress(now: now) }
+        .onChange(of: now) { _, value in shown = booking.tripProgress(now: value) }
+    }
+}
+
+/// Home, above search: the signed-in person's current trips. A host sees the
+/// cars they have lent out; a renter sees the trip they are on, or the next one.
+/// It is not drawn at all when there is nothing to show, when signed out, or
+/// when switched off in Settings.
+struct HomeTripProgressCard: View {
+    @EnvironmentObject private var appState: AppState
+    /// Whether the card had something to show last time: only then does a
+    /// placeholder appear while bookings load, so Home never jumps for everyone else.
+    @AppStorage("hayame.trip_progress_seen") private var seenLastTime = false
+    @State private var now = Date()
+    private let clock = Timer.publish(every: 60, on: .main, in: .common).autoconnect()
+
+    private var hosted: [Booking] {
+        guard appState.hostAccessState == .host else { return [] }
+        return appState.hostBookings.filter { $0.isOutNow(now: now) }.sorted { $0.endDate < $1.endDate }
+    }
+
+    private var onTrip: [Booking] {
+        appState.renterBookings.filter { $0.isOutNow(now: now) }.sorted { $0.endDate < $1.endDate }
+    }
+
+    private var nextTrip: Booking? {
+        appState.renterBookings.filter { $0.isUpcomingTrip(now: now) }.min { $0.startDate < $1.startDate }
+    }
+
+    private var hasContent: Bool { !hosted.isEmpty || !onTrip.isEmpty || nextTrip != nil }
+
+    private var isLoading: Bool {
+        if case .loading = appState.bookingsLoadState { return true }
+        return false
+    }
+
+    var body: some View {
+        Group {
+            if appState.showTripProgress && appState.isAuthenticated {
+                if hasContent {
+                    card
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                } else if isLoading && seenLastTime {
+                    skeleton
+                        .transition(.opacity)
+                }
+            }
+        }
+        .animation(HayameMotion.settle, value: hasContent)
+        .animation(HayameMotion.settle, value: appState.showTripProgress)
+        .onReceive(clock) { now = $0 }
+        .onChange(of: appState.bookingsLoadState) { _, state in
+            if case .loading = state { return }
+            seenLastTime = hasContent
+        }
+        .onChange(of: hasContent) { _, value in
+            if !isLoading { seenLastTime = value }
+        }
+    }
+
+    private var card: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if !hosted.isEmpty {
+                Button {
+                    HayameHaptics.select()
+                    appState.openHostOngoingBookings()
+                } label: {
+                    VStack(alignment: .leading, spacing: 12) {
+                        sectionHeader(hosted.count == 1 ? "YOUR CAR IS OUT" : "YOUR CARS OUT NOW", icon: "key.fill")
+                        ForEach(hosted.prefix(2)) { booking in
+                            TripProgressLine(booking: booking, asHost: true, now: now)
+                        }
+                        if hosted.count > 2 {
+                            Text("+\(hosted.count - 2) more out now")
+                                .font(.hayame(size: 12, weight: .bold))
+                                .foregroundStyle(HayameTheme.mutedText)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(HayamePressableStyle(scale: 0.985))
+                .accessibilityHint("Opens your bookings in hosting")
+            }
+
+            if !hosted.isEmpty && (!onTrip.isEmpty || nextTrip != nil) {
+                Rectangle()
+                    .fill(HayameTheme.cardStroke)
+                    .frame(height: 1)
+            }
+
+            if !onTrip.isEmpty {
+                Button {
+                    HayameHaptics.select()
+                    appState.renterTab = .trips
+                } label: {
+                    VStack(alignment: .leading, spacing: 12) {
+                        sectionHeader("YOUR TRIP", icon: "car.fill")
+                        ForEach(onTrip.prefix(2)) { booking in
+                            TripProgressLine(booking: booking, asHost: false, now: now)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(HayamePressableStyle(scale: 0.985))
+                .accessibilityHint("Opens your trips")
+            } else if let nextTrip {
+                Button {
+                    HayameHaptics.select()
+                    appState.renterTab = .trips
+                } label: {
+                    VStack(alignment: .leading, spacing: 8) {
+                        sectionHeader("YOUR NEXT TRIP", icon: "calendar")
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text(nextTrip.carTitle)
+                                .font(.hayame(size: 15, weight: .bold))
+                                .foregroundStyle(HayameTheme.brandNavy)
+                                .lineLimit(1)
+                            Spacer(minLength: 6)
+                            Text(nextTrip.timeUntilLabel(now: now))
+                                .font(.hayame(size: 12, weight: .bold))
+                                .foregroundStyle(HayameTheme.brandBlue)
+                                .lineLimit(1)
+                        }
+                        Text("Pick-up \(nextTrip.startDate.hayameDateLabel()) \u{00B7} Return by \(nextTrip.endDate.hayameDateLabel())")
+                            .font(.hayame(size: 12, weight: .medium))
+                            .foregroundStyle(HayameTheme.mutedText)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(HayamePressableStyle(scale: 0.985))
+                .accessibilityHint("Opens your trips")
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(HayameTheme.cardBackground)
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .strokeBorder(HayameTheme.cardStroke, lineWidth: 1)
+        )
+        .shadow(color: HayameTheme.cardShadow, radius: 10, x: 0, y: 5)
+    }
+
+    private func sectionHeader(_ title: String, icon: String) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: icon)
+                .font(.hayame(size: 10, weight: .bold))
+            Text(title)
+                .font(.hayame(size: 11, weight: .bold))
+                .tracking(0.8)
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right")
+                .font(.hayame(size: 11, weight: .bold))
+                .foregroundStyle(HayameTheme.mutedText)
+        }
+        .foregroundStyle(HayameTheme.brandBlue)
+    }
+
+    private var skeleton: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SkeletonBlock(width: 120, height: 11, cornerRadius: 6)
+            SkeletonBlock(width: 210, height: 15, cornerRadius: 7)
+            SkeletonBlock(height: 6, cornerRadius: 3)
+            SkeletonBlock(width: 180, height: 11, cornerRadius: 6)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(HayameTheme.cardBackground)
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .strokeBorder(HayameTheme.cardStroke, lineWidth: 1)
+        )
+        .accessibilityHidden(true)
+    }
+}
+
 // MARK: - Pick-up confirmation
 
 /// Asks the renter, from pick-up day, to confirm they have the car. Hayame holds

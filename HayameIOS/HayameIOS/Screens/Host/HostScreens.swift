@@ -3419,6 +3419,7 @@ private struct KeyboardDismissTapView: UIViewRepresentable {
 struct HostBookingsScreen: View {
     @EnvironmentObject private var appState: AppState
     @State private var segment: HostBookingsSegment = .requests
+    @State private var didPickOpeningSegment = false
     @State private var highlightedBookingID: String?
     /// bookingID → approve? while a decision request is in flight.
     @State private var decisionsInFlight: [String: Bool] = [:]
@@ -3431,9 +3432,16 @@ struct HostBookingsScreen: View {
             .sorted { $0.createdAt > $1.createdAt }
     }
 
+    /// Cars that are with a renter right now, the one due back soonest first.
+    private var ongoing: [Booking] {
+        appState.hostBookings
+            .filter { $0.isOutNow() }
+            .sorted { $0.endDate < $1.endDate }
+    }
+
     private var upcoming: [Booking] {
         appState.hostBookings
-            .filter { $0.status == .confirmed && $0.endDate >= Date() }
+            .filter { $0.status == .confirmed && $0.startDate > Date() }
             .sorted { $0.startDate < $1.startDate }
     }
 
@@ -3442,7 +3450,7 @@ struct HostBookingsScreen: View {
             .filter { booking in
                 switch booking.status {
                 case .completed, .cancelled, .rejected, .refunded: return true
-                case .confirmed: return booking.endDate < Date()
+                case .confirmed: return booking.endDate < Date() && !booking.isOutNow()
                 case .pending, .awaitingHost: return false
                 }
             }
@@ -3464,11 +3472,15 @@ struct HostBookingsScreen: View {
         if actionableCount > 0 {
             return "\(actionableCount) waiting for your decision • \(upcoming.count) upcoming"
         }
+        if !ongoing.isEmpty {
+            return "\(ongoing.count) out now • \(upcoming.count) upcoming"
+        }
         return "\(upcoming.count) upcoming • \(past.count) past"
     }
 
     private func bookings(for segment: HostBookingsSegment) -> [Booking] {
         switch segment {
+        case .ongoing: return ongoing
         case .requests: return requests
         case .upcoming: return upcoming
         case .past: return past
@@ -3500,6 +3512,7 @@ struct HostBookingsScreen: View {
                         HostBookingsSegmentControl(
                             selection: $segment,
                             counts: [
+                                .ongoing: ongoing.count,
                                 .requests: requests.count,
                                 .upcoming: upcoming.count,
                                 .past: past.count,
@@ -3528,14 +3541,41 @@ struct HostBookingsScreen: View {
                 await appState.refreshAllRemoteData()
             }
             .onAppear {
+                openOnOngoingIfNeeded()
                 focusPendingBookingIfNeeded(proxy: proxy)
             }
             .onChange(of: appState.pendingBookingID) { _, _ in
                 focusPendingBookingIfNeeded(proxy: proxy)
             }
             .onChange(of: appState.bookingsLoadState) { _, _ in
+                openOnOngoingIfNeeded()
                 focusPendingBookingIfNeeded(proxy: proxy)
             }
+            .onChange(of: appState.hostBookingsOpenOngoing) { _, _ in
+                openOnOngoingIfNeeded()
+            }
+            .onChange(of: appState.hostBookings.count) { _, _ in
+                // Bookings that arrive after the screen is already showing.
+                openOnOngoingIfNeeded()
+            }
+        }
+    }
+
+    /// A car that is out is the first thing a host should see here. That holds
+    /// the first time the screen has bookings to show, and whenever Home's trip
+    /// progress card sent the host here; after that the host's own choice stands.
+    private func openOnOngoingIfNeeded() {
+        if appState.hostBookingsOpenOngoing {
+            appState.hostBookingsOpenOngoing = false
+            didPickOpeningSegment = true
+            if segment != .ongoing { segment = .ongoing }
+            return
+        }
+        guard !didPickOpeningSegment, !isLoading, !appState.hostBookings.isEmpty else { return }
+        didPickOpeningSegment = true
+        // Requests waiting on the host still come first: they are time-limited.
+        if actionableCount == 0, !ongoing.isEmpty, appState.pendingBookingID == nil {
+            segment = .ongoing
         }
     }
 
@@ -3595,6 +3635,7 @@ struct HostBookingsScreen: View {
 
     private var emptyTitle: String {
         switch segment {
+        case .ongoing: return "No cars out right now"
         case .requests: return "No requests right now"
         case .upcoming: return "No upcoming trips"
         case .past: return "No past trips yet"
@@ -3603,6 +3644,7 @@ struct HostBookingsScreen: View {
 
     private var emptyMessage: String {
         switch segment {
+        case .ongoing: return "When a renter has one of your cars, it shows here with how far through the trip it is."
         case .requests: return "New booking requests land here with Approve and Reject at hand."
         case .upcoming: return "Approved trips that haven't started show here with their pickup dates."
         case .past: return "Completed and closed trips are kept here for your records."
@@ -3611,6 +3653,7 @@ struct HostBookingsScreen: View {
 
     private var emptyIcon: String {
         switch segment {
+        case .ongoing: return "key"
         case .requests: return "bell.badge"
         case .upcoming: return "calendar"
         case .past: return "clock.arrow.circlepath"
@@ -3685,6 +3728,7 @@ struct HostBookingsScreen: View {
 }
 
 private enum HostBookingsSegment: String, CaseIterable, Identifiable {
+    case ongoing
     case requests
     case upcoming
     case past
@@ -3693,6 +3737,7 @@ private enum HostBookingsSegment: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
+        case .ongoing: return "Ongoing"
         case .requests: return "Requests"
         case .upcoming: return "Upcoming"
         case .past: return "Past"
@@ -3700,7 +3745,47 @@ private enum HostBookingsSegment: String, CaseIterable, Identifiable {
     }
 }
 
-/// Requests / Upcoming / Past switch with a sliding flat pill and counts.
+/// How far through its trip a car that is out now is: a bar, when it is due
+/// back, and how long is left.
+private struct HostTripProgressStrip: View {
+    let booking: Booking
+
+    @State private var now = Date()
+    @State private var shown: Double = 0
+    private let clock = Timer.publish(every: 60, on: .main, in: .common).autoconnect()
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("OUT NOW")
+                    .font(.hayame(size: 10, weight: .bold))
+                    .tracking(0.8)
+                    .foregroundStyle(HayameTheme.brandBlue)
+                Spacer(minLength: 6)
+                Text(booking.timeLeftLabel(now: now))
+                    .font(.hayame(size: 12, weight: .bold))
+                    .foregroundStyle(HayameTheme.brandBlue)
+                    .contentTransition(.numericText())
+            }
+            HayameProgressBar(fraction: shown, height: 6)
+            Text("Picked up \(booking.startDate.hayameDateLabel()) \u{00B7} Back \(booking.endDate.hayameDateLabel())")
+                .font(.hayame(size: 12, weight: .medium))
+                .foregroundStyle(HayameTheme.mutedText)
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+        }
+        .padding(12)
+        .background(HayameTheme.fieldBackground, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .accessibilityElement(children: .combine)
+        .onAppear { shown = booking.tripProgress(now: now) }
+        .onReceive(clock) { value in
+            now = value
+            shown = booking.tripProgress(now: value)
+        }
+    }
+}
+
+/// Ongoing / Requests / Upcoming / Past switch with a sliding flat pill and counts.
 private struct HostBookingsSegmentControl: View {
     @Binding var selection: HostBookingsSegment
     let counts: [HostBookingsSegment: Int]
@@ -3875,6 +3960,10 @@ private struct HostBookingCard: View {
                         .font(.hayame(size: 17, weight: .bold))
                         .foregroundStyle(HayameTheme.brandNavy)
                 }
+            }
+
+            if booking.isOutNow() {
+                HostTripProgressStrip(booking: booking)
             }
 
             // Where the handover stands: the payout is released once the renter has the car.

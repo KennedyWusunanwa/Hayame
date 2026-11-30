@@ -402,6 +402,43 @@ a:hover {
   }
 }
 
+/* Dropdowns: every native <select> draws the same arrow, 14px inside its right
+ * edge, in place of the browser's own. Left alone, Chrome and Android put
+ * their arrow hard against the edge and ignore the padding, and Safari draws a
+ * different control altogether. The right padding keeps long text clear of the
+ * arrow. This sits outside Tailwind's layers and is specific enough to beat
+ * `px-*` utilities, so it reaches every select without touching each page.
+ *   - A select that draws its own arrow opts out with `appearance-none`
+ *     (the desktop search bar on the home page).
+ *   - A borderless select inside its own bordered box can move the arrow with
+ *     `--select-arrow-inset` (the sort control on Explore).
+ *   - White text (or `.dark-select`) gets a white arrow. */
+select:not([multiple]):not([size]):not(.appearance-none) {
+  -webkit-appearance: none;
+  appearance: none;
+  background-image: var(
+    --select-arrow,
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%236b7280' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E")
+  );
+  background-repeat: no-repeat;
+  background-position: right var(--select-arrow-inset, 0.875rem) center;
+  background-size: 1rem 1rem;
+  padding-right: calc(var(--select-arrow-inset, 0.875rem) + 1.625rem);
+}
+select.text-white,
+select.dark-select {
+  --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ffffff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+}
+/* Forced-colours modes drop background images, so hand the arrow back to the
+ * browser there. */
+@media (forced-colors: active) {
+  select:not([multiple]):not([size]):not(.appearance-none) {
+    -webkit-appearance: auto;
+    appearance: auto;
+    background-image: none;
+  }
+}
+
 /* Seasonal themes: the bulbs on the header's string of lights glow in two
    alternating groups. Still when the visitor prefers reduced motion. */
 @keyframes seasonal-twinkle {
@@ -569,4 +606,27 @@ a:hover {
  * answered the banner. */
 body:has([aria-labelledby="consent-title"]) #trustedsite-tm-image {
   display: none !important;
+}
+
+/* Car page below `lg`: the price and "Book now" bar fixed to the bottom of the
+ * screen (<MobileBookBar>, which sets `data-book-bar` on <html> while it is
+ * mounted). The bar is 4.25rem tall plus its top border and the home
+ * indicator's safe area; these rules keep the other bottom-of-screen pieces
+ * clear of it. */
+@media (max-width: 1023.98px) {
+  /* Room under the footer, so the bar never covers its last lines. */
+  html[data-book-bar] [data-site-chrome] > footer {
+    padding-bottom: calc(4.3125rem + env(safe-area-inset-bottom, 0px));
+  }
+  /* TrustedSite's badge rests 13px below the bottom edge of the screen. Lift
+   * it to rest on top of the bar instead of over the "Book now" button. */
+  html[data-book-bar="shown"] #trustedsite-tm-image {
+    transform: translateY(
+      calc(-4.3125rem - 13px - env(safe-area-inset-bottom, 0px))
+    ) !important;
+  }
+}
+/* The cookie banner has the bottom of the screen until it is answered. */
+body:has([aria-labelledby="consent-title"]) [data-mobile-book-bar] {
+  display: none;
 }

@@ -435,7 +435,7 @@ export default async function AccountingPage({ searchParams }: { searchParams: P
       <PageHeader
         eyebrow="Trust & money"
         title="Accounts & payouts"
-        description="Every cedi collected, what Hayame keeps, what Paystack takes, and what each host is owed and has been paid."
+        description="What Hayame has received, what went straight to hosts, what Hayame keeps, what Paystack takes, and what each host is owed and has been paid."
         actions={
           <>
             {/* Plain links, not <Link>: Next.js fetches a <Link> ahead of time, which ran the export (and its alert) just by opening this page. */}
@@ -463,13 +463,17 @@ export default async function AccountingPage({ searchParams }: { searchParams: P
       ) : null}
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Tile label="Collected from renters" value={cedis(totals.collected)} hint={`Refunded on top of this: ${cedis(totals.refunded)}`} />
+        <Tile
+          label="Received by Hayame"
+          value={cedis(totals.received)}
+          hint={`Bookings are worth ${cedis(totals.collected)} in all: ${cedis(totals.paid_direct)} was paid straight to hosts${totals.owed_by_renters > 0 ? ` and ${cedis(totals.owed_by_renters)} is still owed by renters` : ""}. Refunded on top: ${cedis(totals.refunded)}`}
+        />
         <Tile label="Owed to hosts now" value={cedis(owedNow)} hint={`${cedis(totals.host_ready)} to approve · ${cedis(totals.host_on_hold)} on hold · ${cedis(totals.host_in_progress)} being sent`} tone="warn" />
-        <Tile label="Paid to hosts" value={cedis(totals.host_paid)} hint={`Transfer charges paid: ${cedis(totals.transfer_fees)}`} tone="good" />
+        <Tile label="Paid to hosts" value={cedis(totals.host_paid)} hint={`${totals.paid_direct > 0 ? `${cedis(totals.paid_direct)} of bookings were paid to hosts directly by renters. ` : ""}Transfer charges Hayame paid: ${cedis(totals.transfer_fees)}`} tone="good" />
         <Tile label="Held for hosts" value={cedis(totals.host_upcoming)} hint="Released when each renter confirms they have the car" />
         <Tile label="Hayame service fees" value={cedis(totals.service_fees)} hint={hostCommissionPercent() > 0 ? `Plus host commission: ${cedis(totals.host_commission)}` : "Host commission is 0%"} />
         <Tile label="Paystack charges (estimate)" value={cedis(totals.paystack_fees_estimate)} hint={`${PAYSTACK_FEE_PERCENT}% of what was collected. Exact figures are on the Payments page.`} />
-        <Tile label="Hayame keeps (estimate)" value={cedis(margin)} hint={totals.hayame_fleet_revenue > 0 ? `Service fees and ${cedis(totals.hayame_fleet_revenue)} from Hayame's own cars, less Paystack and transfer charges` : "Service fees less Paystack and transfer charges"} />
+        <Tile label="Hayame keeps (estimate)" value={cedis(margin)} hint={`${totals.hayame_fleet_revenue > 0 ? `Service fees and ${cedis(totals.hayame_fleet_revenue)} from Hayame's own cars, less Paystack and transfer charges` : "Service fees less Paystack and transfer charges"}${totals.owed_by_renters > 0 ? `. Includes ${cedis(totals.owed_by_renters)} renters still owe` : ""}`} />
         <Tile label="Deposits being held" value={cedis(totals.deposits_held)} hint="Returned to renters after their trips" />
       </div>
 
@@ -637,7 +641,7 @@ export default async function AccountingPage({ searchParams }: { searchParams: P
               <thead className="text-xs uppercase tracking-wide text-gray-500">
                 <tr>
                   <th className="py-2 pr-3">Paid</th><th className="py-2 pr-3">Renter</th><th className="py-2 pr-3">Host · car</th><th className="py-2 pr-3">Trip</th>
-                  <th className="py-2 pr-3 text-right">Collected</th><th className="py-2 pr-3 text-right">Service fee</th><th className="py-2 pr-3 text-right">Deposit</th>
+                  <th className="py-2 pr-3 text-right">Booking total</th><th className="py-2 pr-3 text-right">Service fee</th><th className="py-2 pr-3 text-right">Deposit</th>
                   <th className="py-2 pr-3 text-right">Paystack (est.)</th><th className="py-2 pr-3 text-right">Host earns</th><th className="py-2">Status</th>
                 </tr>
               </thead>

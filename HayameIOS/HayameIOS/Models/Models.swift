@@ -748,10 +748,59 @@ extension Booking {
     }
 }
 
+// MARK: - Trip progress
+
+extension Booking {
+    /// True while the car is with the renter: from pick-up until the return day is over.
+    func isOutNow(now: Date = Date()) -> Bool {
+        guard status == .confirmed, paymentStatus == .paid else { return false }
+        return now >= startDate && now < endDate.addingTimeInterval(86_400)
+    }
+
+    /// Paid and accepted, but the trip has not started yet.
+    func isUpcomingTrip(now: Date = Date()) -> Bool {
+        status == .confirmed && paymentStatus == .paid && now < startDate
+    }
+
+    /// 0 at pick-up, 1 when the car is due back.
+    func tripProgress(now: Date = Date()) -> Double {
+        let total = endDate.timeIntervalSince(startDate)
+        guard total > 0 else { return 1 }
+        return min(1, max(0, now.timeIntervalSince(startDate) / total))
+    }
+
+    /// "3 days left", "2 days 5 hours left", "5 hours left", "Due back today".
+    func timeLeftLabel(now: Date = Date()) -> String {
+        let left = endDate.timeIntervalSince(now)
+        if left <= 0 { return "Due back today" }
+        if left < 3_600 { return "Less than an hour left" }
+        let days = Int(left / 86_400)
+        let hours = Int((left - Double(days) * 86_400) / 3_600)
+        let dayText = "\(days) day\(days == 1 ? "" : "s")"
+        let hourText = "\(hours) hour\(hours == 1 ? "" : "s")"
+        if days == 0 { return "\(hourText) left" }
+        if days < 3 && hours > 0 { return "\(dayText) \(hourText) left" }
+        return "\(dayText) left"
+    }
+
+    /// "today", "tomorrow", "in 3 days": how long until pick-up.
+    func timeUntilLabel(now: Date = Date()) -> String {
+        let calendar = Calendar.current
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: startDate)).day ?? 0
+        if days <= 0 { return "today" }
+        if days == 1 { return "tomorrow" }
+        return "in \(days) days"
+    }
+}
+
 extension Date {
+    /// The weekday and the month in words, so nobody has to work out which day
+    /// it is: "Thu, 26 Nov". The year is added only when it is not this year.
     func hayameDateLabel() -> String {
         let formatter = DateFormatter()
-        formatter.dateFormat = "dd/MM/yyyy"
+        formatter.locale = Locale(identifier: "en_GB")
+        let sameYear = Calendar.current.component(.year, from: self) == Calendar.current.component(.year, from: Date())
+        formatter.dateFormat = sameYear ? "EEE, d MMM" : "EEE, d MMM yyyy"
         return formatter.string(from: self)
     }
 

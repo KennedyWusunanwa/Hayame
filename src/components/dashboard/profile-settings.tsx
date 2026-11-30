@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import Image from "next/image";
 import { Loader2, Upload, UserRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -9,6 +9,7 @@ import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { getInitials } from "@/lib/utils";
 import { useLocations } from "@/lib/use-locations";
 import { friendlyError } from "@/lib/client-errors";
+import { setTripProgressEnabled, tripProgressEnabled } from "@/lib/trip-progress";
 
 type Props = {
   userId: string;
@@ -48,6 +49,11 @@ export function ProfileSettings({
   const [saving, setSaving] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const { regions, citiesByRegion } = useLocations();
+  // Kept on this device only: whether current trips show above search on the home page.
+  const [showTripProgress, setShowTripProgress] = useState(true);
+  useEffect(() => {
+    setShowTripProgress(tripProgressEnabled());
+  }, []);
 
   const bucket =
     process.env.NEXT_PUBLIC_SUPABASE_AVATAR_BUCKET ||
@@ -283,6 +289,10 @@ export function ProfileSettings({
             disabled={!region}
           >
             <option value="">Select city</option>
+            {/* A place saved before the list changed still shows as chosen. */}
+            {city && !(citiesByRegion[region] ?? []).includes(city) ? (
+              <option value={city}>{city}</option>
+            ) : null}
             {(citiesByRegion[region] ?? []).map((c) => (
               <option key={c} value={c}>
                 {c}
@@ -291,6 +301,27 @@ export function ProfileSettings({
           </select>
         </div>
       </div>
+
+      <label className="flex cursor-pointer items-start gap-3 rounded-md border border-border bg-white p-3">
+        <input
+          type="checkbox"
+          className="mt-0.5 h-4 w-4 accent-[#1484D9]"
+          checked={showTripProgress}
+          onChange={(e) => {
+            setShowTripProgress(e.target.checked);
+            setTripProgressEnabled(e.target.checked);
+          }}
+        />
+        <span>
+          <span className="block text-sm font-semibold text-gray-700">
+            Trip progress on the home page
+          </span>
+          <span className="block text-sm text-gray-600">
+            Show your current trips above search. This applies to this device
+            and is saved as soon as you change it.
+          </span>
+        </span>
+      </label>
 
       {status ? <p className="text-sm text-gray-700">{status}</p> : null}
 

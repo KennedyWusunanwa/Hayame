@@ -46,8 +46,9 @@ class AuthRepository(
     suspend fun getMe(): MobileMeDto {
         return authedCall { auth ->
             val me = api.me(auth)
-            val current = sessionStore.current()
-            sessionStore.saveSession(current.accessToken, current.refreshToken, me.user.id)
+            // Only the id: writing the tokens back here could undo a refresh that another
+            // call finished in the meantime.
+            sessionStore.saveUserId(me.user.id)
             me
         }
     }

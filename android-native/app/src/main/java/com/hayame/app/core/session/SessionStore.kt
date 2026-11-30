@@ -12,12 +12,24 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.hayame.app.core.network.HayameApi
 import com.hayame.app.core.network.RefreshRequest
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import retrofit2.HttpException
 import java.io.File
+import java.io.IOException
 
 private val Context.dataStore by preferencesDataStore(name = "hayame_session")
 
@@ -26,6 +38,53 @@ data class SessionState(
     val refreshToken: String? = null,
     val userId: String? = null,
 )
+
+/**
+ * The refresh endpoint itself said the session is over (it answered 400, 401 or 403). This
+ * is the only thing that signs a user out without them asking.
+ */
+class SessionExpiredException : IllegalStateException("Your session expired. Please log in again.")
+
+/**
+ * The session could not be refreshed for a reason that says nothing about the session
+ * (no connection, a timeout, a 5xx). The user stays signed in and can simply try again.
+ */
+class SessionRefreshUnavailableException(cause: Throwable? = null) :
+    IOException("Check your connection and try again.", cause)
+
+/** The access token was refused as expired even after a refresh and one retry. */
+class AccessTokenRejectedException : IllegalStateException("Your session expired. Please try again.")
+
+private val expClaimPattern = Regex("\\bexp\\W{0,4}claim", RegexOption.IGNORE_CASE)
+
+/**
+ * True when a server answer says the access token is expired or not accepted, for example
+ * Supabase Storage's `"exp" claim timestamp check failed`. Storage sends this with a 400 or
+ * 403, not a 401, so the status alone does not tell.
+ */
+fun isExpiredTokenMessage(text: String?): Boolean {
+    if (text.isNullOrBlank()) return false
+    return expClaimPattern.containsMatchIn(text) ||
+        text.contains("jwt expired", ignoreCase = true) ||
+        text.contains("invalid jwt", ignoreCase = true)
+}
+
+/**
+ * Seconds until the access token's own `exp`, read from the JWT payload on the device.
+ * Null when the token is not a readable JWT, in which case callers carry on as before.
+ */
+internal fun accessTokenSecondsLeft(token: String, nowMillis: Long = System.currentTimeMillis()): Long? {
+    return runCatching {
+        val payload = token.split('.').getOrNull(1)?.takeIf { it.isNotBlank() } ?: return null
+        val decoded = java.util.Base64.getUrlDecoder().decode(payload.trimEnd('='))
+        val exp = Json.parseToJsonElement(String(decoded, Charsets.UTF_8))
+            .jsonObject["exp"]?.jsonPrimitive?.doubleOrNull ?: return null
+        exp.toLong() - nowMillis / 1000L
+    }.getOrNull()
+}
+
+/** Refresh ahead of time when the access token has this little time left. */
+private const val AccessTokenRefreshMarginSeconds = 60L
 
 class SessionStore(private val context: Context) {
     private object Keys {
@@ -42,7 +101,25 @@ class SessionStore(private val context: Context) {
         val browseRegion = stringPreferencesKey("browse_region")
         // Checkout selections saved on this device before payment (JSON).
         val checkoutDraft = stringPreferencesKey("checkout_draft_json")
+        // Settings switch "Trip progress on Home". On unless the user turned it off.
+        val showTripProgress = booleanPreferencesKey("show_trip_progress")
+        // Whether the Home trip progress card had something to show the last time it loaded,
+        // so only people who saw it get its placeholder while bookings load.
+        val tripProgressWasVisible = booleanPreferencesKey("trip_progress_was_visible")
     }
+
+    // One refresh at a time: Supabase rotates refresh tokens, and a second refresh sent with
+    // the old one can revoke the whole session.
+    private val refreshMutex = Mutex()
+
+    // A freshly issued token that already looked expired: this phone's clock is wrong, so
+    // refreshing it ahead of time again would only loop. The 401 path still covers it.
+    @Volatile private var skipEarlyRefreshFor: String? = null
+
+    private val _sessionEnded = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+    /** Fires when the server has said the session is over and the tokens were dropped. */
+    val sessionEnded: SharedFlow<Unit> = _sessionEnded.asSharedFlow()
 
     val sessionFlow: Flow<SessionState> = context.dataStore.data
         .catch { emit(emptyPreferences()) }
@@ -149,6 +226,28 @@ class SessionStore(private val context: Context) {
         }
     }
 
+    suspend fun showTripProgress(): Boolean {
+        return context.dataStore.data
+            .catch { emit(emptyPreferences()) }
+            .map { prefs -> prefs[Keys.showTripProgress] ?: true }
+            .first()
+    }
+
+    suspend fun setShowTripProgress(enabled: Boolean) {
+        context.dataStore.edit { prefs -> prefs[Keys.showTripProgress] = enabled }
+    }
+
+    suspend fun tripProgressWasVisible(): Boolean {
+        return context.dataStore.data
+            .catch { emit(emptyPreferences()) }
+            .map { prefs -> prefs[Keys.tripProgressWasVisible] ?: false }
+            .first()
+    }
+
+    suspend fun setTripProgressWasVisible(visible: Boolean) {
+        context.dataStore.edit { prefs -> prefs[Keys.tripProgressWasVisible] = visible }
+    }
+
     suspend fun checkoutDraftJson(): String? {
         return context.dataStore.data
             .catch { emit(emptyPreferences()) }
@@ -195,17 +294,89 @@ class SessionStore(private val context: Context) {
 
     suspend fun authHeader(): String? = current().accessToken?.let { "Bearer $it" }
 
-    suspend fun refreshIfNeeded(api: HayameApi): Boolean {
+    /** Records who is signed in without touching the tokens (a refresh may have just replaced them). */
+    suspend fun saveUserId(userId: String?) {
+        context.dataStore.edit { prefs -> putOrRemove(prefs, Keys.userId, userId) }
+    }
+
+    /**
+     * The header for an authenticated call, or null when signed out. A token that has
+     * expired, or will within a minute, is refreshed first so the call does not go out with
+     * it. A token whose expiry cannot be read is used as it is.
+     */
+    suspend fun freshAuthHeader(api: HayameApi): String? {
+        val token = current().accessToken?.takeIf { it.isNotBlank() } ?: return null
+        val secondsLeft = accessTokenSecondsLeft(token) ?: return "Bearer $token"
+        if (secondsLeft > AccessTokenRefreshMarginSeconds || token == skipEarlyRefreshFor) return "Bearer $token"
+        try {
+            refreshSession(api, failedAccessToken = token)
+        } catch (error: SessionRefreshUnavailableException) {
+            // Still good for a few seconds: use it. Already expired: say so plainly.
+            if (secondsLeft <= 0L) throw error
+        }
+        return authHeader()
+    }
+
+    /**
+     * Swaps the tokens for new ones. Returns true when the stored access token is now a
+     * different one from [failedAccessToken] and the call can be retried, false when there
+     * is nothing to refresh with.
+     *
+     * Callers queue behind one refresh: whoever arrives after it finished finds a newer
+     * token stored and retries with that, without asking the server again.
+     *
+     * @throws SessionExpiredException the refresh endpoint answered 400, 401 or 403. The
+     *   tokens are dropped and [sessionEnded] fires.
+     * @throws SessionRefreshUnavailableException anything else went wrong (no connection,
+     *   timeout, 5xx). The session is left exactly as it was.
+     */
+    suspend fun refreshSession(api: HayameApi, failedAccessToken: String?): Boolean = refreshMutex.withLock {
         val session = current()
-        val refreshToken = session.refreshToken ?: return false
-        return runCatching {
-            val refreshed = api.refresh(RefreshRequest(refresh_token = refreshToken))
-            val nextAccess = refreshed.access_token
-            val nextRefresh = refreshed.refresh_token ?: refreshToken
-            if (nextAccess.isNullOrBlank()) return false
-            saveSession(nextAccess, nextRefresh, refreshed.user?.id ?: session.userId)
+        val storedAccess = session.accessToken?.takeIf { it.isNotBlank() } ?: return@withLock false
+        if (failedAccessToken != null && storedAccess != failedAccessToken) return@withLock true
+        val refreshToken = session.refreshToken?.takeIf { it.isNotBlank() } ?: return@withLock false
+
+        // Not cancellable: if the caller's screen goes away after the server has rotated the
+        // refresh token, the new pair must still be saved or the next refresh would be
+        // made with a token that is already used up.
+        withContext(NonCancellable) {
+            val refreshed = try {
+                api.refresh(RefreshRequest(refresh_token = refreshToken))
+            } catch (error: Throwable) {
+                if (error is HttpException && error.code() in setOf(400, 401, 403)) {
+                    endSession(refreshToken)
+                    throw SessionExpiredException()
+                }
+                throw SessionRefreshUnavailableException(error)
+            }
+            val nextAccess = refreshed.access_token?.takeIf { it.isNotBlank() }
+                ?: throw SessionRefreshUnavailableException()
+            val nextRefresh = refreshed.refresh_token?.takeIf { it.isNotBlank() } ?: refreshToken
+            skipEarlyRefreshFor = nextAccess.takeIf { token ->
+                accessTokenSecondsLeft(token)?.let { it <= AccessTokenRefreshMarginSeconds } == true
+            }
+            context.dataStore.edit { prefs ->
+                // Signed out (or signed in again) while the refresh was on its way: leave that alone.
+                if (prefs[Keys.refresh] != refreshToken) return@edit
+                prefs[Keys.access] = nextAccess
+                prefs[Keys.refresh] = nextRefresh
+                putOrRemove(prefs, Keys.userId, refreshed.user?.id ?: session.userId)
+            }
             true
-        }.getOrDefault(false)
+        }
+    }
+
+    private suspend fun endSession(refreshToken: String) {
+        var ended = false
+        context.dataStore.edit { prefs ->
+            // Signed out (or signed in again) while the refresh was on its way: not this session.
+            if (prefs[Keys.refresh] != refreshToken) return@edit
+            prefs.remove(Keys.access)
+            prefs.remove(Keys.refresh)
+            prefs.remove(Keys.userId)
+            ended = true
+        }
+        if (ended) _sessionEnded.tryEmit(Unit)
     }
 
     private fun putOrRemove(prefs: androidx.datastore.preferences.core.MutablePreferences, key: Preferences.Key<String>, value: String?) {

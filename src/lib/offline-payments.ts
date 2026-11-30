@@ -28,6 +28,24 @@ export function offlinePaymentProgress(reference: string | null | undefined, tot
   return { received, owed: Math.max(0, Math.round((fullTotal - received) * 100) / 100) };
 }
 
+/** A booking the renter paid straight to the host: the money never reached Hayame. */
+export function isPaidToHost(provider: string | null | undefined) {
+  return String(provider ?? "").trim().toLowerCase() === "paid_to_host";
+}
+
+/**
+ * Where a paid booking's money actually went. A booking's total is what the
+ * renter agreed to pay; this says how much of it Hayame has received, how much
+ * went straight to the host, and how much the renter still owes.
+ */
+export function moneyRoute(booking: { payment_provider?: string | null; payment_reference?: string | null; total_price?: number | string | null }) {
+  const total = Math.round(Number(booking.total_price ?? 0) * 100) / 100;
+  if (isPaidToHost(booking.payment_provider)) return { received: 0, direct: total, owed: 0 };
+  if (!isOfflinePayment(booking.payment_provider)) return { received: total, direct: 0, owed: 0 };
+  const progress = offlinePaymentProgress(booking.payment_reference, total);
+  return { received: progress.received, direct: 0, owed: progress.owed };
+}
+
 /** "Bank transfer" from "bank_transfer". */
 export function offlineMethodLabel(provider: string | null | undefined) {
   const value = String(provider ?? "").trim().replace(/_/g, " ");

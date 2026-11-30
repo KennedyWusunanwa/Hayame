@@ -366,7 +366,7 @@ fun HostDashboardScreen(
                                             icon = Icons.Outlined.DirectionsCar,
                                             tint = if (awaiting) colors.warning else colors.brandBlue,
                                             title = booking.cars?.title?.takeIf { it.isNotBlank() } ?: "Booking",
-                                            subtitle = "$renter · ${bookingDateLabel(booking.start_date)} – ${bookingDateLabel(booking.end_date)}",
+                                            subtitle = "$renter · ${tripDateRangeInWords(booking.start_date, booking.end_date)}",
                                             modifier = Modifier.clickable(onClick = onOpenBookings),
                                         ) {
                                             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -888,7 +888,3 @@ private fun hostGreeting(): String = when (LocalTime.now().hour) {
     else -> "Good evening"
 }
 
-private fun bookingDateLabel(raw: String?): String {
-    val date = runCatching { LocalDate.parse(raw.orEmpty().take(10)) }.getOrNull() ?: return raw.orEmpty().take(10)
-    return date.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))
-}

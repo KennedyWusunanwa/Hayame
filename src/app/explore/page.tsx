@@ -608,7 +608,7 @@ function ExploreContent() {
               onChange={(e) =>
                 updateFilters({ ...filters, sort: e.target.value as SortBy })
               }
-              className="h-8 border-0 bg-transparent text-sm shadow-none focus-visible:ring-0 focus-visible:ring-offset-0"
+              className="h-8 border-0 bg-transparent text-sm shadow-none [--select-arrow-inset:2px] focus-visible:ring-0 focus-visible:ring-offset-0"
               aria-label="Sort listings"
             >
               <option value="">Sort by</option>
@@ -665,7 +665,7 @@ function ExploreContent() {
                 onChange={(e) =>
                   updateFilters({ ...filters, sort: e.target.value as SortBy })
                 }
-                className="h-8 border-0 bg-transparent pr-6 shadow-none focus-visible:ring-0 focus-visible:ring-offset-0"
+                className="h-8 border-0 bg-transparent shadow-none [--select-arrow-inset:2px] focus-visible:ring-0 focus-visible:ring-offset-0"
                 aria-label="Sort listings"
               >
                 <option value="">Sort by</option>

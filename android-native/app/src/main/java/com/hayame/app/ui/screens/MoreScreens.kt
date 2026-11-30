@@ -54,6 +54,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.outlined.Celebration
+import androidx.compose.material.icons.outlined.Timelapse
 import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.AutoAwesome
@@ -634,6 +635,7 @@ fun SettingsScreen(
     val isAuthenticated by viewModel.isAuthenticated.collectAsState()
     val darkModeEnabled by viewModel.darkModeEnabled.collectAsState()
     val appearanceMode by viewModel.appearanceMode.collectAsState()
+    val showTripProgress by viewModel.showTripProgress.collectAsState()
     val notificationPreferences by viewModel.notificationPreferences.collectAsState()
     var analyticsEnabled by remember { mutableStateOf(AnalyticsService.hasConsent()) }
     var glowAppearance by remember { mutableStateOf(false) }
@@ -700,6 +702,15 @@ fun SettingsScreen(
                                 subtitle = "Festive touches such as snow and lights when a season is on",
                                 checked = SeasonalThemeStore.decorationsEnabled,
                                 onCheckedChange = { SeasonalThemeStore.updateDecorationsEnabled(it) },
+                            )
+                            RowDivider()
+                            ToggleRow(
+                                icon = Icons.Outlined.Timelapse,
+                                tint = colors.brandBlue,
+                                title = "Trip progress on Home",
+                                subtitle = "Show your current trips above search",
+                                checked = showTripProgress,
+                                onCheckedChange = { viewModel.setShowTripProgress(it) },
                             )
                             RowDivider()
                             AppIconPickerSection(modifier = Modifier.padding(16.dp))

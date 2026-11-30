@@ -91,7 +91,7 @@ class HostRepository(
     }
 
     suspend fun announcements(): AppAnnouncementsEnvelope {
-        val auth = sessionStore.authHeader()
+        val auth = optionalAuthHeader()
         return api.announcements(auth)
     }
 

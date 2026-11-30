@@ -127,7 +127,6 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import kotlin.math.roundToInt
 
@@ -534,10 +533,7 @@ private fun relativeDayLabel(target: LocalDate?, today: LocalDate): String {
     }
 }
 
-private fun tripDateLabel(raw: String?): String {
-    val date = parseApiDate(raw) ?: return raw ?: "-"
-    return date.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))
-}
+private fun tripDateLabel(raw: String?): String = tripDateInWords(raw)
 
 private fun tripModeLabel(booking: BookingDto): String =
     if (!booking.delivery_address.isNullOrBlank() || (booking.delivery_fee ?: 0.0) > 0.0) "Delivery" else "Pickup"
@@ -628,7 +624,7 @@ private fun NextTripHeroCard(
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.Top) {
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         Text(tripTitle(booking, car), fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        Text("${tripDateLabel(booking.start_date)} – ${tripDateLabel(booking.end_date)}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = 0.9f))
+                        Text(tripDateRangeInWords(booking.start_date, booking.end_date), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = 0.9f))
                         tripSubtitle(booking).takeIf { it.isNotBlank() }?.let {
                             Text(it, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.75f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
@@ -897,10 +893,11 @@ private fun TripCard(
                 tripSubtitle(booking).takeIf { it.isNotBlank() }?.let {
                     Text(it, style = MaterialTheme.typography.bodySmall, color = colors.mutedText, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    BookingStatusBadge(status = status)
+                BookingStatusBadge(status = status)
+                // On its own line: dates in words do not fit beside the status badge.
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Outlined.CalendarMonth, contentDescription = null, tint = colors.brandBlue, modifier = Modifier.size(12.dp))
-                    Text("${tripDateLabel(booking.start_date)} – ${tripDateLabel(booking.end_date)}", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = colors.brandBlue, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(tripDateRangeInWords(booking.start_date, booking.end_date), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = colors.brandBlue, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -997,7 +994,7 @@ private fun TripDisputeDialog(booking: BookingDto, onDismiss: () -> Unit, onSubm
         title = { Text("Open a dispute", color = colors.brandNavy, fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("${tripTitle(booking, null)} • ${tripDateLabel(booking.start_date)} – ${tripDateLabel(booking.end_date)}", style = MaterialTheme.typography.bodySmall, color = colors.mutedText)
+                Text("${tripTitle(booking, null)} • ${tripDateRangeInWords(booking.start_date, booking.end_date)}", style = MaterialTheme.typography.bodySmall, color = colors.mutedText)
                 OutlinedTextField(
                     value = reason,
                     onValueChange = { reason = it.take(600) },
@@ -1037,7 +1034,7 @@ private fun carReceivedDateLabel(raw: String): String? {
     val date = runCatching { Instant.parse(raw).atZone(ZoneId.systemDefault()).toLocalDate() }.getOrNull()
         ?: runCatching { OffsetDateTime.parse(raw).atZoneSameInstant(ZoneId.systemDefault()).toLocalDate() }.getOrNull()
         ?: parseApiDate(raw.take(10))
-    return date?.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))
+    return date?.let { tripDateInWords(it) }
 }
 
 /**
