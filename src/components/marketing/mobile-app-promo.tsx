@@ -19,40 +19,63 @@ export function MobileAppPromo() {
       <div className="mx-auto grid max-w-6xl items-center gap-10 px-6 py-14 sm:py-[4.5rem] lg:grid-cols-[0.9fr_1.1fr] lg:gap-16 lg:py-20">
         <Reveal
           delay={80}
-          className="relative mx-auto flex w-full max-w-[430px] items-end justify-center pt-2 lg:order-2"
+          className="relative mx-auto flex w-full max-w-[460px] flex-col items-center pt-2 lg:order-2"
         >
           <div
             aria-hidden="true"
             className="absolute bottom-1 left-1/2 h-24 w-[78%] -translate-x-1/2 rounded-full bg-sky-950/20 blur-3xl"
           />
-          <div className="relative z-10 w-[42%] -rotate-[5deg] translate-x-4">
-            <div className="overflow-hidden rounded-[1.7rem] border-[5px] border-[#031628] bg-[#031628] shadow-2xl sm:rounded-[2rem]">
-              <FadeImage
-                src="/download-app/ios-car-detail.webp"
-                alt="Hayame car details on iPhone"
-                width={828}
-                height={1801}
-                sizes="(max-width: 639px) 42vw, (max-width: 1023px) 220px, 190px"
-                className="h-auto w-full rounded-[1.35rem]"
-              />
+          {/* Two phones stand at the back; the opened iPhone Duo lies in front of them. */}
+          <div className="relative z-10 flex w-full items-start justify-center">
+            <div className="relative w-[40%] -rotate-[5deg] translate-x-3">
+              <div className="overflow-hidden rounded-[1.7rem] border-[5px] border-[#031628] bg-[#031628] shadow-2xl sm:rounded-[2rem]">
+                <FadeImage
+                  src="/download-app/home-iphone.webp"
+                  alt="Hayame home screen on iPhone, with nearby cars"
+                  width={720}
+                  height={1565}
+                  sizes="(max-width: 639px) 40vw, 190px"
+                  className="h-auto w-full rounded-[1.35rem]"
+                />
+              </div>
+              <span className="absolute -left-3 top-12 rounded-full bg-white px-2.5 py-1 text-[10px] font-bold text-[#06223a] shadow-lg sm:text-xs">
+                iPhone
+              </span>
             </div>
-            <span className="absolute -left-3 top-12 rounded-full bg-white px-2.5 py-1 text-[10px] font-bold text-[#06223a] shadow-lg sm:text-xs">
-              iPhone
-            </span>
+            <div className="relative w-[40%] translate-y-4 rotate-[5deg] -translate-x-3">
+              <div className="overflow-hidden rounded-[1.7rem] border-[5px] border-[#031628] bg-[#031628] shadow-2xl sm:rounded-[2rem]">
+                <FadeImage
+                  src="/download-app/home-android.webp"
+                  alt="Hayame home screen on Android, with nearby cars"
+                  width={720}
+                  height={1600}
+                  sizes="(max-width: 639px) 40vw, 190px"
+                  className="h-auto w-full rounded-[1.35rem]"
+                />
+              </div>
+              <span className="absolute -right-3 top-16 rounded-full bg-brand px-2.5 py-1 text-[10px] font-bold text-white shadow-lg sm:text-xs">
+                Android
+              </span>
+            </div>
           </div>
-          <div className="relative z-20 w-[42%] rotate-[5deg] -translate-x-4 translate-y-5">
-            <div className="overflow-hidden rounded-[1.7rem] border-[5px] border-[#031628] bg-[#031628] shadow-2xl sm:rounded-[2rem]">
+          <div className="relative z-20 -mt-[30%] w-[94%]">
+            <div className="relative overflow-hidden rounded-[1.4rem] border-[5px] border-[#031628] bg-[#031628] shadow-2xl sm:rounded-[1.7rem]">
               <FadeImage
-                src="/download-app/android-home.webp"
-                alt="Hayame nearby cars on Android"
-                width={744}
-                height={1654}
-                sizes="(max-width: 639px) 42vw, (max-width: 1023px) 220px, 190px"
-                className="h-auto w-full rounded-[1.35rem]"
+                src="/download-app/home-duo-open.webp"
+                alt="Hayame on the opened iPhone Duo: the car on one side, the booking on the other"
+                width={1200}
+                height={844}
+                sizes="(max-width: 639px) 88vw, 430px"
+                className="h-auto w-full rounded-[1.1rem]"
+              />
+              {/* the fold */}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-y-0 left-1/2 w-6 -translate-x-1/2 bg-gradient-to-r from-transparent via-[#031628]/10 to-transparent"
               />
             </div>
-            <span className="absolute -right-3 top-16 rounded-full bg-brand px-2.5 py-1 text-[10px] font-bold text-white shadow-lg sm:text-xs">
-              Android
+            <span className="absolute -top-3 left-1/2 -translate-x-1/2 rounded-full bg-[#06223a] px-2.5 py-1 text-[10px] font-bold text-white shadow-lg sm:text-xs">
+              iPhone Duo
             </span>
           </div>
         </Reveal>
@@ -64,7 +87,7 @@ export function MobileAppPromo() {
           </h2>
           <p className="mt-5 max-w-sm text-base leading-relaxed text-[#0A2B54]/80">
             Find nearby cars, book securely and keep every trip at your
-            fingertips on iPhone or Android.
+            fingertips on iPhone, iPhone Duo and Android.
           </p>
           <AppDownloadButtons tone="light" className="mt-7" />
           <Link
