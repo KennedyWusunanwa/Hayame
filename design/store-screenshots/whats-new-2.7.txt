@@ -1,4 +1,4 @@
-Hayame 2.6: What's New (paste into App Store Connect > What's New in This Version)
+Hayame 2.7: What's New (paste into App Store Connect > What's New in This Version)
 
 See where a car is kept
 - Car pages now show a map of the general area where the car is kept, so you can tell how far it is before you book.

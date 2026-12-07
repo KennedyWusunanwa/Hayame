@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Lock, Mail } from "lucide-react";
@@ -12,6 +12,18 @@ import {
   AuthPasswordField,
   AuthSubmitButton,
 } from "@/components/auth/auth-fields";
+
+/**
+ * Where to go after signing in: `?next=/some/page` (a link in an email, for
+ * example), otherwise Home. Only paths on this site are followed.
+ */
+function nextPath() {
+  if (typeof window === "undefined") return "/";
+  const next = new URLSearchParams(window.location.search).get("next") ?? "";
+  return next.startsWith("/") && !next.startsWith("//") && !next.startsWith("/\\")
+    ? next
+    : "/";
+}
 
 type LoginResponse = {
   access_token?: string | null;
@@ -28,6 +40,17 @@ export default function LoginPage() {
   const [info, setInfo] = useState<string | null>(null);
   const [errorCode, setErrorCode] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  // Someone already signed in who follows a link with ?next= goes straight there.
+  useEffect(() => {
+    const next = nextPath();
+    if (next === "/") return;
+    void createSupabaseBrowserClient()
+      .auth.getSession()
+      .then(({ data }) => {
+        if (data.session) router.replace(next);
+      });
+  }, [router]);
   const [resending, setResending] = useState(false);
 
   const onSubmit = useCallback(
@@ -64,7 +87,7 @@ export default function LoginPage() {
         });
         if (sessionError) throw sessionError;
 
-        router.push("/");
+        router.push(nextPath());
         router.refresh();
       } catch {
         setError("We couldn't log you in. Please try again.");
