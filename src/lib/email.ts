@@ -273,6 +273,33 @@ export async function sendEmailSafe(input: SendEmailInput) {
   }
 }
 
+/**
+ * Up to 100 emails in one request (the mail provider's batch endpoint). Used
+ * for announcements, where one email at a time would take minutes. The key
+ * makes a retried batch send nothing twice. Attachments are not supported.
+ */
+export async function sendEmailBatchSafe(
+  items: { to: string; subject: string; html: string; text?: string }[],
+  idempotencyKey?: string,
+): Promise<{ ok: true; ids: string[] } | { ok: false; error: unknown }> {
+  const resend = getResend();
+  const from = process.env.RESEND_FROM;
+  if (!resend || !from) return { ok: false, error: "missing RESEND_API_KEY or RESEND_FROM" };
+  if (items.length === 0) return { ok: true, ids: [] };
+  if (items.length > 100) return { ok: false, error: "a batch holds at most 100 emails" };
+  try {
+    const result: any = await resend.batch.send(
+      items.map((item) => ({ from, replyTo: supportEmail, ...item })) as any,
+      idempotencyKey ? { idempotencyKey } : {},
+    );
+    if (result?.error) return { ok: false, error: result.error };
+    return { ok: true, ids: (result?.data?.data ?? result?.data ?? []).map((row: any) => row?.id).filter(Boolean) };
+  } catch (error) {
+    console.error("[email] batch send failed", error);
+    return { ok: false, error };
+  }
+}
+
 export function buildMessageEmail(params: {
   senderName: string;
   messageBody: string;
@@ -2408,4 +2435,225 @@ export function buildTripEndingSoonEmail(params: {
     cta: { label: "Open your bookings", url: `${siteUrl}/host/bookings` },
     small: `If the renter asks for more days, the extension is booked through ${appName} so both of you stay covered.`,
   });
+}
+
+// ---------------------------------------------------------------------------
+// Car location on a map (app release 2.7): the note to hosts before the app
+// update, and the "it's here" emails to everyone once it is in the App Store.
+// ---------------------------------------------------------------------------
+
+export type CarNeedingPin = { id: string; title: string };
+
+const CAR_LOCATION_IMAGES = {
+  renterView: `${publicSiteUrl}/emails/car-location/renter-view.jpg`,
+  hostSteps: `${publicSiteUrl}/emails/car-location/host-steps.jpg`,
+};
+
+function emailPicture(src: string, alt: string, caption?: string) {
+  return `
+      <img src="${src}" alt="${escapeHtml(alt)}" width="536" style="display:block; width:100%; max-width:536px; height:auto; border:0; border-radius:12px; margin: 8px 0 ${caption ? "6px" : "20px"};" />
+      ${caption ? `<p style="margin: 0 0 20px; font-size: 12px; color: ${MUTED}; text-align:center;">${escapeHtml(caption)}</p>` : ""}`;
+}
+
+function emailHeading(text: string) {
+  return `<h3 style="margin: 24px 0 8px; font-size: 16px; font-weight: 700; color: ${INK};">${escapeHtml(text)}</h3>`;
+}
+
+function emailParagraph(text: string) {
+  return `<p style="margin: 0 0 12px;">${escapeHtml(text)}</p>`;
+}
+
+/** Numbered steps, each number in a small brand-blue circle. */
+function emailSteps(steps: string[]) {
+  const rows = steps
+    .map(
+      (step, index) => `
+        <tr>
+          <td valign="top" style="padding: 0 12px 10px 0; width: 24px;">
+            <div style="width:24px; height:24px; line-height:24px; border-radius:12px; background-color:${BRAND}; color:#ffffff; font-size:12px; font-weight:700; text-align:center;">${index + 1}</div>
+          </td>
+          <td valign="top" style="padding: 2px 0 10px; font-size: 14px; line-height: 1.55; color: ${INK};">${escapeHtml(step)}</td>
+        </tr>`,
+    )
+    .join("");
+  return `<table role="presentation" cellpadding="0" cellspacing="0" style="margin: 4px 0 12px;">${rows}</table>`;
+}
+
+/** The host's cars that have no pin yet, each with a link straight to its location. */
+function carsNeedingPinList(cars: CarNeedingPin[]) {
+  const rows = cars
+    .map((car) => {
+      const url = carLocationEditUrl(car.id);
+      return `
+        <tr>
+          <td style="padding: 10px 14px; border-top: 1px solid ${BORDER}; font-size: 14px; color: ${INK};">${escapeHtml(car.title)}</td>
+          <td align="right" style="padding: 10px 14px; border-top: 1px solid ${BORDER}; white-space: nowrap;">
+            <a href="${url}" style="color:${BRAND}; font-size: 14px; font-weight: 600; text-decoration:none;">Set location</a>
+          </td>
+        </tr>`;
+    })
+    .join("");
+  return `
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin: 4px 0 16px; border: 1px solid ${BORDER}; border-radius: 12px; border-collapse: separate; overflow: hidden;">
+        <tr><td colspan="2" style="padding: 10px 14px; background-color:#f7f9fc; font-size: 12px; font-weight: 700; color: ${MUTED}; text-transform: uppercase; letter-spacing: 0.04em;">Still needs a location</td></tr>
+        ${rows}
+      </table>`;
+}
+
+/** Sign-in first if needed, then the car's edit page on the website. */
+function carLocationEditUrl(carId: string) {
+  return `${publicSiteUrl}/auth/login?next=${encodeURIComponent(`/host/cars/${carId}/edit`)}`;
+}
+
+function appButtons(iosLabel: string, androidLabel: string) {
+  const apk = ANDROID_APK_URL.startsWith("/") ? `${publicSiteUrl}${ANDROID_APK_URL}` : ANDROID_APK_URL;
+  return {
+    html: `${ctaButton(IOS_APP_STORE_URL, iosLabel)}${ctaButton(apk, androidLabel)}`,
+    text: `${iosLabel}: ${IOS_APP_STORE_URL}\n${androidLabel}: ${apk}`,
+  };
+}
+
+function androidButton(label: string) {
+  const apk = ANDROID_APK_URL.startsWith("/") ? `${publicSiteUrl}${ANDROID_APK_URL}` : ANDROID_APK_URL;
+  return { html: ctaButton(apk, label), text: `${label}: ${apk}` };
+}
+
+const PRIVACY_LINE =
+  "Your exact spot stays private. Only Hayame's team sees your pin. Renters see a circle about 1.4 km across that contains your car, never the pin or your address, and you still agree the pick-up point with the renter in the Hayame chat after they book.";
+
+const WEBSITE_STEPS = [
+  "Tap Set location next to the car above (or go to hayamegh.com, sign in, open Vehicles and tap the pencil next to the car).",
+  "Scroll to Location. Under \"Where the car is kept\", tap Use my current location if you are standing by the car, or move the map and tap the spot where it is parked.",
+  "Drag the pin until it sits on the gate or parking spot.",
+  "Tap Save car at the bottom. Your car stays live while you do this.",
+];
+
+const APP_STEPS = [
+  "Open the Hayame app, switch to the Host App and open Cars.",
+  "Tap the car to open its listing, then go to step 4, Location.",
+  "Under \"Where the car is kept\", tap Mark the spot on the map. Search for a place, use your location, or switch to satellite view to find the exact gate.",
+  "Tap Set location, then save the listing.",
+];
+
+/**
+ * To hosts, BEFORE the app update is out: please mark where each car is kept
+ * now (on the website, or in the Android app 2.6), so the map is ready on day one.
+ */
+export function buildCarLocationHostEmail(params: {
+  fullName?: string | null;
+  carsNeedingPin: CarNeedingPin[];
+  /** Has at least one listing (pinned or not). */
+  hasListings: boolean;
+  stage: "before-launch" | "app-live";
+}) {
+  const greetingName = firstNameOf(params.fullName);
+  const greeting = greetingName ? `Hi ${greetingName},` : "Hi there,";
+  const live = params.stage === "app-live";
+  const hasCars = params.carsNeedingPin.length > 0;
+  const subject = live
+    ? "The new Hayame app is here: your car on the map"
+    : "Mark where your car is kept, before the new app arrives";
+  // Before the release only Android has the map, so the iPhone button waits for the live email.
+  const buttons = live
+    ? appButtons("Update on iPhone", "Update on Android")
+    : androidButton("Get Android 2.6");
+
+  const intro = live
+    ? "The new Hayame app is now in the App Store and on our website. Every car page now has a map of the general area where the car is kept, so renters can tell how close a car is before they book. This is what they see:"
+    : "The next Hayame app update adds a map to every car page. Renters will see the general area where each car is kept, so they can tell how close it is before they book. This is what they will see:";
+  const why = live
+    ? "Cars without a location show no map. Renters are more likely to book a car they can place, so please take a minute to mark yours."
+    : "Please do this before the new app goes live. Cars that have a location show their map from the first day; cars without one show no map, and renters are more likely to book a car they can place. It takes about a minute per car.";
+  const noCars = params.hasListings
+    ? "Thank you: every one of your cars already has a location, so renters will see its area on the car page. If you move a car, update the pin the same way."
+    : "When you list your first car, you will mark the spot in the Location step. It takes about a minute.";
+
+  const html = `
+    <div style="font-family: ${FONT_STACK}; line-height: 1.6; color: ${INK}; font-size: 14px;">
+      <h2 style="margin: 0 0 16px; font-size: 20px; font-weight: 600;">${escapeHtml(live ? "Your car on the map" : "Show renters where your car is")}</h2>
+      <p style="margin: 0 0 12px;">${greeting}</p>
+      ${emailParagraph(intro)}
+      ${emailPicture(CAR_LOCATION_IMAGES.renterView, "A car page in the Hayame app with a map circle showing the general area where the car is kept", "What renters see on a car page")}
+      ${emailParagraph(PRIVACY_LINE)}
+      ${hasCars ? `${emailHeading(live ? "Mark your cars" : "What to do before the app goes live")}${emailParagraph(why)}${carsNeedingPinList(params.carsNeedingPin)}` : emailParagraph(noCars)}
+      ${hasCars && !live ? `${emailHeading("On the website (any phone or computer)")}${emailSteps(WEBSITE_STEPS)}` : ""}
+      ${emailHeading(live ? "In the app" : "In the Android app")}
+      ${live ? "" : emailParagraph("Hayame for Android 2.6 already has it: update with the Android button below. The iPhone app gets it in the coming update; until then, iPhone hosts can use the website.")}
+      ${emailSteps(APP_STEPS)}
+      ${emailPicture(CAR_LOCATION_IMAGES.hostSteps, "The Location step of the listing form and the map where the host marks the exact spot", "Left: the Location step. Right: move the map until the pin sits on the spot.")}
+      ${live && hasCars ? emailParagraph("Prefer a computer? Each Set location link above opens the car on the website.") : ""}
+      ${emailParagraph("Questions? Reply to this email or write to us in the app. We are happy to help you place the pin.")}
+      ${hasCars && !live ? ctaButton(`${publicSiteUrl}/auth/login?next=${encodeURIComponent("/host/cars")}`, "Open my cars") : ""}
+      ${buttons.html}
+    </div>`;
+
+  const carLines = params.carsNeedingPin.map((car) => `- ${car.title}: ${carLocationEditUrl(car.id)}`).join("\n");
+  const text = [
+    live ? "Your car on the map" : "Show renters where your car is",
+    "",
+    greeting,
+    "",
+    intro,
+    "",
+    PRIVACY_LINE,
+    "",
+    hasCars ? `${why}\n\nStill needs a location:\n${carLines}` : noCars,
+    ...(hasCars && !live ? ["", "On the website:", ...WEBSITE_STEPS.map((step, i) => `${i + 1}. ${step}`)] : []),
+    "",
+    live ? "In the app:" : "In the Android app (Hayame 2.6; the iPhone app gets it in the coming update):",
+    ...APP_STEPS.map((step, i) => `${i + 1}. ${step}`),
+    "",
+    "Questions? Reply to this email or write to us in the app.",
+    "",
+    buttons.text,
+  ].join("\n");
+
+  return { subject: `${appName}: ${subject}`, ...withOfficialFooter(html, text) };
+}
+
+/** To renters once the app update is in the App Store: see where a car is kept. */
+export function buildCarLocationRenterEmail(params: { fullName?: string | null }) {
+  const greetingName = firstNameOf(params.fullName);
+  const greeting = greetingName ? `Hi ${greetingName},` : "Hi there,";
+  const buttons = appButtons("Update on iPhone", "Update on Android");
+  const intro =
+    "The new Hayame app is here. Car pages now show a map of the general area where each car is kept, so you can tell how far it is before you book.";
+  const steps = [
+    "Update the Hayame app with the button for your phone below.",
+    "Open any car and scroll down to General area.",
+    "The car is kept somewhere inside the circle. Pick a car that is close to you, then book as usual.",
+    "Once you have booked, agree the exact pick-up point with the host in the Hayame chat.",
+  ];
+  const privacy =
+    "For the host's safety the map shows an area, never the exact spot or the host's address. Hosts are adding their cars now, so more maps appear every day.";
+
+  const html = `
+    <div style="font-family: ${FONT_STACK}; line-height: 1.6; color: ${INK}; font-size: 14px;">
+      <h2 style="margin: 0 0 16px; font-size: 20px; font-weight: 600;">See where a car is kept before you book</h2>
+      <p style="margin: 0 0 12px;">${greeting}</p>
+      ${emailParagraph(intro)}
+      ${emailPicture(CAR_LOCATION_IMAGES.renterView, "A car page in the Hayame app with a map circle showing the general area where the car is kept", "The new General area map on a car page")}
+      ${emailHeading("How to use it")}
+      ${emailSteps(steps)}
+      ${emailParagraph(privacy)}
+      ${emailParagraph("Using the website? Car pages at hayamegh.com show the same map.")}
+      ${buttons.html}
+    </div>`;
+  const text = [
+    "See where a car is kept before you book",
+    "",
+    greeting,
+    "",
+    intro,
+    "",
+    "How to use it:",
+    ...steps.map((step, i) => `${i + 1}. ${step}`),
+    "",
+    privacy,
+    "",
+    "Using the website? Car pages at hayamegh.com show the same map.",
+    "",
+    buttons.text,
+  ].join("\n");
+  return { subject: `${appName}: See where a car is kept before you book`, ...withOfficialFooter(html, text) };
 }
