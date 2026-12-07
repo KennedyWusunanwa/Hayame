@@ -7,6 +7,8 @@ import com.hayame.app.core.network.AvailabilityEnvelope
 import com.hayame.app.core.network.AppAnnouncementDto
 import com.hayame.app.core.network.BookingDto
 import com.hayame.app.core.network.CarDto
+import com.hayame.app.core.network.CarLocationDto
+import com.hayame.app.core.network.CarPinDto
 import com.hayame.app.core.network.CarsMetaDto
 import com.hayame.app.core.network.CarPhotoItemDto
 import com.hayame.app.core.network.ConversationDto
@@ -856,6 +858,44 @@ class AppViewModel(
                         _carsState.value = UiState.Error(message)
                     }
                 }
+        }
+    }
+
+    /**
+     * Where a car is kept: the blurred area for renters, plus the exact pin for the car's host.
+     * Null when it cannot be loaded just now; screens then leave the map out.
+     */
+    suspend fun carLocation(carId: String): CarLocationDto? {
+        return try {
+            carsRepository.getCarLocation(carId).data
+        } catch (error: kotlin.coroutines.cancellation.CancellationException) {
+            throw error
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    /** Saves the exact spot a host marked. Kept apart from the listing on the server. */
+    suspend fun saveCarPin(carId: String, pin: CarPinDto): Boolean {
+        return try {
+            carsRepository.saveCarPin(carId, pin)
+            true
+        } catch (error: kotlin.coroutines.cancellation.CancellationException) {
+            throw error
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    /**
+     * Saves a pin after the listing itself is saved. Runs here rather than on the form, which
+     * closes as soon as the listing is saved. A failure never undoes the listing.
+     */
+    fun saveCarPinAfterListing(carId: String, pin: CarPinDto) {
+        viewModelScope.launch {
+            if (!saveCarPin(carId, pin)) {
+                _snackbar.value = "The listing was saved, but the car's location pin was not. Open the listing and set the pin again."
+            }
         }
     }
 

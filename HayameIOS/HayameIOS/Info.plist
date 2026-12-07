@@ -36,6 +36,8 @@
 	</array>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>HAYAMEGoogleMapsAPIKey</key>
+	<string>$(HAYAME_GOOGLE_MAPS_API_KEY)</string>
 	<key>HAYAMEAPIBaseURL</key>
 	<string>https://hayamegh.com</string>
 	<key>HAYAMEDevMachineIP</key>
@@ -55,7 +57,7 @@
 	<key>NSFaceIDUsageDescription</key>
 	<string>Hayame uses Face ID to unlock saved login credentials on this device.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Hayame uses your location to show vehicles available near you.</string>
+	<string>Hayame uses your location to show vehicles available near you and, when you list a car, to mark where it is kept.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Hayame uses photos you choose for identity verification, your profile and your listings.</string>
 	<key>UIApplicationSceneManifest</key>

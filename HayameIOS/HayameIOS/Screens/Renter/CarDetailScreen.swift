@@ -38,6 +38,8 @@ struct CarDetailScreen: View {
     @State private var resumeTarget: ResumableCheckout?
     @State private var bookingSheetDraft: CheckoutDraft?
     @State private var showFullDescription = false
+    /// The blurred circle the car is kept in. Never the exact spot.
+    @State private var carArea: CarAreaDTO?
 
     init(car: Car) {
         self.seedCar = car
@@ -267,6 +269,9 @@ struct CarDetailScreen: View {
         .task(id: "availability-\(seedCar.id)") {
             await loadBookingAvailabilityWindow()
         }
+        .task(id: "area-\(seedCar.id)") {
+            await loadCarArea()
+        }
         .task(id: "floating-bar-\(seedCar.id)") {
             showFloatingBookingBar = false
             try? await Task.sleep(nanoseconds: 90_000_000)
@@ -380,6 +385,12 @@ struct CarDetailScreen: View {
                         .padding(.horizontal, 16)
                         .padding(.bottom, 16)
 
+                    if let carArea {
+                        sectionBand
+                        CarAreaSection(area: carArea, placeName: areaPlaceName)
+                            .padding(16)
+                    }
+
                     sectionBand
 
                     reviewsSection
@@ -398,6 +409,7 @@ struct CarDetailScreen: View {
             .refreshable {
                 await appState.refreshCarDetail(carID: seedCar.id)
                 await loadBookingAvailabilityWindow()
+                await loadCarArea()
             }
             .onPreferenceChange(DetailHeroBottomKey.self) { heroBottom in
                 let scrolled = heroBottom < 140
@@ -473,6 +485,11 @@ struct CarDetailScreen: View {
                         featuresSection
                             .padding(.horizontal, 24)
                             .padding(.bottom, 24)
+                        if let carArea {
+                            sectionBand
+                            CarAreaSection(area: carArea, placeName: areaPlaceName)
+                                .padding(24)
+                        }
                         sectionBand
                         reviewsSection
                             .padding(24)
@@ -485,6 +502,7 @@ struct CarDetailScreen: View {
                 .refreshable {
                     await appState.refreshCarDetail(carID: seedCar.id)
                     await loadBookingAvailabilityWindow()
+                    await loadCarArea()
                 }
             }
         } secondary: {
@@ -1329,6 +1347,26 @@ struct CarDetailScreen: View {
     }
 
     @MainActor
+    /// The general area for the map. Left out when the host has not marked the car yet.
+    private func loadCarArea() async {
+        #if DEBUG
+        // `-HAYAME_SAMPLE_CAR_AREA` shows a made-up circle in Accra, to check the map
+        // without marking a real car.
+        if ProcessInfo.processInfo.arguments.contains("-HAYAME_SAMPLE_CAR_AREA") {
+            carArea = CarAreaDTO(lat: 5.6224, lng: -0.1737, radiusMeters: 700)
+            return
+        }
+        #endif
+        // A failed load keeps what is already shown.
+        guard let location = await appState.carLocation(carID: seedCar.id) else { return }
+        withAnimation(HayameMotion.settle) { carArea = location.area }
+    }
+
+    private var areaPlaceName: String? {
+        let city = car.city.trimmingCharacters(in: .whitespacesAndNewlines)
+        return city.isEmpty ? nil : city
+    }
+
     private func loadBookingAvailabilityWindow() async {
         guard !isLoadingBookingAvailability else { return }
         isLoadingBookingAvailability = true

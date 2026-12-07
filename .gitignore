@@ -49,3 +49,6 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Google Maps key for the iOS app (see HayameIOS/HayameIOS/Config/Maps.xcconfig)
+/HayameIOS/HayameIOS/Config/Secrets.xcconfig

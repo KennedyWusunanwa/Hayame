@@ -1,0 +1,12 @@
+Hayame 2.6: What's New (paste into App Store Connect > What's New in This Version)
+
+See where a car is kept
+- Car pages now show a map of the general area where the car is kept, so you can tell how far it is before you book.
+- For the host's safety the map shows an area, never the exact spot. You agree the pick-up point with the host in the Hayame chat once you have booked.
+
+Hosting
+- Mark where your car is kept on a map when you list it or edit it. Search for a place, use your location, or switch to satellite view to find the exact gate.
+- Only Hayame's team sees your pin. Renters only ever see a general area.
+
+Also
+- Fixes and speed improvements.

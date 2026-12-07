@@ -144,6 +144,30 @@ struct CarDetailEnvelopeDTO: Decodable {
     let data: CarDTO
 }
 
+/// Where a car is kept (GET/PUT /api/cars/[id]/location).
+/// Everyone gets `area`, a circle the car is somewhere inside. Only a Hayame
+/// admin and the car's own host also get `pin`, the exact spot.
+struct CarLocationEnvelopeDTO: Decodable {
+    let data: CarLocationDTO
+}
+
+struct CarLocationDTO: Decodable {
+    let area: CarAreaDTO?
+    let pin: CarPinDTO?
+}
+
+struct CarAreaDTO: Decodable, Hashable {
+    let lat: Double
+    let lng: Double
+    let radiusMeters: Double
+}
+
+struct CarPinDTO: Codable, Hashable {
+    let lat: Double
+    let lng: Double
+    let label: String?
+}
+
 struct CarDTO: Decodable {
     let id: String
     let owner_id: String?
@@ -1153,6 +1177,28 @@ struct APIClient {
             path: "/api/cars/\(encodedCarID)",
             method: .GET,
             body: nil as EmptyResponse?,
+            baseURL: baseURL,
+            token: token
+        )
+    }
+
+    func getCarLocation(baseURL: String, token: String?, carID: String) async throws -> CarLocationEnvelopeDTO {
+        let encodedCarID = carID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? carID
+        return try await request(
+            path: "/api/cars/\(encodedCarID)/location",
+            method: .GET,
+            body: nil as EmptyResponse?,
+            baseURL: baseURL,
+            token: token
+        )
+    }
+
+    func saveCarPin(baseURL: String, token: String, carID: String, pin: CarPinDTO) async throws -> CarLocationEnvelopeDTO {
+        let encodedCarID = carID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? carID
+        return try await request(
+            path: "/api/cars/\(encodedCarID)/location",
+            method: .PUT,
+            body: pin,
             baseURL: baseURL,
             token: token
         )

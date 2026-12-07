@@ -250,6 +250,8 @@ import com.hayame.app.R
 import com.hayame.app.BuildConfig
 import com.hayame.app.core.network.BookingDto
 import com.hayame.app.core.network.CarDto
+import com.hayame.app.core.network.CarAreaDto
+import com.hayame.app.core.network.CarPinDto
 import com.hayame.app.core.network.HostApplicationRequest
 import com.hayame.app.core.network.serviceFeeFor
 import com.hayame.app.core.network.MobileMeDto
@@ -3746,6 +3748,16 @@ fun CarDetailScreen(
         viewModel.loadCarReviews(carId)
     }
 
+    // The blurred circle the car is kept in. Never the exact spot.
+    var carArea by remember(carId) { mutableStateOf<CarAreaDto?>(null) }
+    var areaReload by remember(carId) { mutableStateOf(0) }
+    LaunchedEffect(carId, areaReload) {
+        if (!carMapsAvailable) return@LaunchedEffect
+        CarMapsDebug.sampleArea?.let { carArea = it; return@LaunchedEffect }
+        // A failed load keeps what is already shown.
+        viewModel.carLocation(carId)?.let { carArea = it.area }
+    }
+
     LaunchedEffect(isAuthenticated, carId) {
         if (isAuthenticated) {
             viewModel.loadBookings()
@@ -4189,7 +4201,7 @@ fun CarDetailScreen(
                     val isFavoriteCar = favoriteIds.contains(car.id)
 
                     HayameRefreshBox(
-                        onRefresh = { viewModel.loadCarDetail(carId); viewModel.loadCarReviews(carId); viewModel.loadFavorites() },
+                        onRefresh = { viewModel.loadCarDetail(carId); viewModel.loadCarReviews(carId); viewModel.loadFavorites(); areaReload += 1 },
                         modifier = Modifier.fillMaxSize(),
                         indicatorTopPadding = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 56.dp,
                     ) {
@@ -4466,6 +4478,16 @@ fun CarDetailScreen(
                                             }
                                         }
                                     }
+                                }
+                            }
+                            carArea?.let { area ->
+                                item(key = "band-area") { DetailSectionBand() }
+                                item(key = "area") {
+                                    CarAreaSection(
+                                        area = area,
+                                        placeName = car.city,
+                                        modifier = Modifier.padding(16.dp),
+                                    )
                                 }
                             }
                             item(key = "band-reviews") { DetailSectionBand() }
@@ -5977,6 +5999,27 @@ fun HostCarEditorScreen(
     var depositAmount by rememberSaveable(carId) { mutableStateOf("") }
     var outsideAccraFee by rememberSaveable(carId) { mutableStateOf("") }
     var cancellationPolicy by rememberSaveable(carId) { mutableStateOf("Moderate") }
+    // Where the car is kept. Saved apart from the listing (only the host and Hayame's team
+    // may read it), right after the listing itself is saved.
+    var pinLat by rememberSaveable(carId) { mutableStateOf<Double?>(null) }
+    var pinLng by rememberSaveable(carId) { mutableStateOf<Double?>(null) }
+    var pinLabel by rememberSaveable(carId) { mutableStateOf<String?>(null) }
+    var pinDirty by rememberSaveable(carId) { mutableStateOf(false) }
+    var isLoadingPin by remember(carId) { mutableStateOf(false) }
+    var showPinPicker by rememberSaveable(carId) { mutableStateOf(false) }
+    val pin = pinLat?.let { lat -> pinLng?.let { lng -> CarPinDto(lat, lng, pinLabel) } }
+    val pinRequiredMessage = "Mark where the car is kept on the map."
+    LaunchedEffect(carId) {
+        if (isCreate || carId == null || !carMapsAvailable || pinLat != null) return@LaunchedEffect
+        isLoadingPin = true
+        val existing = viewModel.carLocation(carId)?.pin
+        if (existing != null && !pinDirty) {
+            pinLat = existing.lat
+            pinLng = existing.lng
+            pinLabel = existing.label
+        }
+        isLoadingPin = false
+    }
     var pendingUploads by remember { mutableStateOf(emptyList<PendingListingUpload>()) }
     var currentStepIndex by rememberSaveable(carId) { mutableStateOf(0) }
     var showInsuranceField by rememberSaveable(carId) { mutableStateOf(false) }
@@ -6158,6 +6201,7 @@ fun HostCarEditorScreen(
             HostListingEditorStep.LOCATION -> when {
                 region.trim().length < 2 -> "Region is required."
                 city.trim().length < 2 -> "City is required."
+                isCreate && carMapsAvailable && pin == null -> pinRequiredMessage
                 else -> null
             }
 
@@ -6513,6 +6557,10 @@ fun HostCarEditorScreen(
                     editorError = result.error
                     return@submitListing
                 }
+                val createdId = result.createdCar?.id
+                if (createdId != null && pin != null && pinDirty) {
+                    viewModel.saveCarPinAfterListing(createdId, pin)
+                }
                 if (result.uploadFailures.isNotEmpty()) {
                     viewModel.showMessage("Listing created, but some photos failed to upload. Open the listing and add the remaining photos.")
                 }
@@ -6527,6 +6575,9 @@ fun HostCarEditorScreen(
                 payload = payload,
                 onDone = {
                     isSaving = false
+                    if (pin != null && pinDirty) {
+                        viewModel.saveCarPinAfterListing(carId, pin)
+                    }
                     onBack()
                 },
                 onError = {
@@ -6536,6 +6587,17 @@ fun HostCarEditorScreen(
             )
         } else {
             isSaving = false
+        }
+    }
+
+    // Debug builds: opens the pin map straight away (see CarMapsDebug).
+    LaunchedEffect(Unit) {
+        if (BuildConfig.DEBUG && CarMapsDebug.openPinPicker) {
+            CarMapsDebug.openPinPicker = false
+            region = "Greater Accra Region"
+            city = "Accra"
+            currentStepIndex = HostListingEditorStep.LOCATION.ordinal
+            showPinPicker = true
         }
     }
 
@@ -7021,6 +7083,28 @@ fun HostCarEditorScreen(
                                     )
                                 }
                             }
+                            HostListingStepCard {
+                                CarPinField(
+                                    pin = pin,
+                                    isLoading = isLoadingPin,
+                                    error = editorError?.takeIf { it == pinRequiredMessage },
+                                    onEdit = { showPinPicker = true },
+                                )
+                            }
+                            if (showPinPicker) {
+                                CarPinPickerDialog(
+                                    initialPin = pin,
+                                    placeHint = listOf(city, region).map { it.trim() }.filter { it.isNotEmpty() }.joinToString(", "),
+                                    onDismiss = { showPinPicker = false },
+                                    onSet = { chosen ->
+                                        pinLat = chosen.lat
+                                        pinLng = chosen.lng
+                                        pinLabel = chosen.label
+                                        pinDirty = true
+                                        if (editorError == pinRequiredMessage) editorError = null
+                                    },
+                                )
+                            }
                         }
 
                         HostListingEditorStep.FEATURES_RULES -> {
@@ -7189,6 +7273,7 @@ fun HostCarEditorScreen(
                                 lines = listOf(
                                     region.ifBlank { "Region pending" },
                                     city.ifBlank { "City pending" },
+                                    if (pin == null) "Car's spot not marked yet" else "Car's spot: ${pin.label ?: "marked on the map"}",
                                 ),
                                 onEdit = { editFromReview(HostListingEditorStep.LOCATION) },
                             )

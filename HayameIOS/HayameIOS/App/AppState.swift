@@ -2774,6 +2774,35 @@ final class AppState: ObservableObject {
         }
     }
 
+    // MARK: Car location
+
+    /// Where a car is kept. Renters get only the blurred area; the car's host
+    /// (and a Hayame admin) also get the exact pin. Nil when there is none yet
+    /// or it cannot be loaded: the screens then simply leave the map out.
+    func carLocation(carID: String) async -> CarLocationDTO? {
+        #if DEBUG
+        if Self.isScreenshotMode { return nil }
+        #endif
+        do {
+            if authToken?.isEmpty == false {
+                return try await withAuthenticatedToken { token in
+                    try await api.getCarLocation(baseURL: apiBaseURL, token: token, carID: carID).data
+                }
+            }
+            return try await api.getCarLocation(baseURL: apiBaseURL, token: nil, carID: carID).data
+        } catch {
+            return nil
+        }
+    }
+
+    /// Saves the exact spot a host marked. It goes to its own private table on
+    /// the server, never onto the listing.
+    func saveCarPin(carID: String, pin: CarPinDTO) async throws {
+        _ = try await withAuthenticatedToken { token in
+            try await api.saveCarPin(baseURL: apiBaseURL, token: token, carID: carID, pin: pin)
+        }
+    }
+
     func refreshReferenceData() async {
         do {
             async let locationsTask = api.getLocations(baseURL: apiBaseURL)

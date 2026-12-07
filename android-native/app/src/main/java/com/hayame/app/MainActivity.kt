@@ -69,6 +69,8 @@ import com.google.firebase.messaging.FirebaseMessaging
 import com.hayame.app.core.analytics.AnalyticsService
 import com.hayame.app.ui.navigation.HayameNavApp
 import com.hayame.app.ui.screens.TermsAgreementGate
+import com.hayame.app.ui.screens.CarMapsDebug
+import com.hayame.app.core.network.CarAreaDto
 import com.hayame.app.ui.navigation.NavRoutes
 import com.hayame.app.ui.seasonal.SeasonalThemeStore
 import com.hayame.app.ui.theme.HayameTheme
@@ -123,6 +125,10 @@ class MainActivity : ComponentActivity() {
             // For captures: `--ez hayame_guest true` enters as a guest, and `--es hayame_open
             // listing_editor|host|settings` opens that screen once the splash hands over.
             debugGuest = intent?.getBooleanExtra("hayame_guest", false) == true
+            CarMapsDebug.openPinPicker = intent?.getBooleanExtra("hayame_pin_picker", false) == true
+            if (intent?.getBooleanExtra("hayame_sample_area", false) == true) {
+                CarMapsDebug.sampleArea = CarAreaDto(lat = 5.6224, lng = -0.1737, radiusMeters = 700.0)
+            }
             debugOpenRoute = when (intent?.getStringExtra("hayame_open")) {
                 "listing_editor" -> NavRoutes.hostCarEditor(null)
                 "host" -> NavRoutes.HostShell

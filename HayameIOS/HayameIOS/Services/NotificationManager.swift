@@ -284,6 +284,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     ) -> Bool {
         Self.pendingLaunchOptions = launchOptions
         configureSystemBarAppearance()
+        CarMaps.configure()
         return true
     }
 

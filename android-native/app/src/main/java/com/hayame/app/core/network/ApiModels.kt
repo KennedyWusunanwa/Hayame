@@ -257,6 +257,36 @@ data class CarDetailEnvelope(
     val data: CarDto,
 )
 
+/**
+ * Where a car is kept (GET/PUT api/cars/{id}/location). Everyone gets [CarLocationDto.area],
+ * a circle the car is somewhere inside; only the car's host and Hayame's team also get
+ * [CarLocationDto.pin], the exact spot.
+ */
+@Serializable
+data class CarLocationEnvelope(
+    val data: CarLocationDto = CarLocationDto(),
+)
+
+@Serializable
+data class CarLocationDto(
+    val area: CarAreaDto? = null,
+    val pin: CarPinDto? = null,
+)
+
+@Serializable
+data class CarAreaDto(
+    val lat: Double,
+    val lng: Double,
+    val radiusMeters: Double,
+)
+
+@Serializable
+data class CarPinDto(
+    val lat: Double,
+    val lng: Double,
+    val label: String? = null,
+)
+
 @Serializable
 data class FavoriteDto(
     val car_id: String,
