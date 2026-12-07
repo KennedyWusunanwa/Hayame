@@ -13,7 +13,10 @@ settings:
     # here silently rolls the shipped build number backwards.
     CURRENT_PROJECT_VERSION: 10
     MARKETING_VERSION: 1.0.7
-packages: {}
+packages:
+  GoogleMaps:
+    url: https://github.com/googlemaps/ios-maps-sdk
+    majorVersion: 11.4.0
 targets:
   HayameIOS:
     type: application
@@ -21,6 +24,11 @@ targets:
     deploymentTarget: "17.0"
     sources:
       - path: HayameIOS
+    dependencies:
+      - package: GoogleMaps
+    configFiles:
+      Debug: HayameIOS/Config/Maps.xcconfig
+      Release: HayameIOS/Config/Maps.xcconfig
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.hayame.app
@@ -54,7 +62,8 @@ targets:
         NSPhotoLibraryUsageDescription: Hayame needs photo library access for profile and listing images.
         NSCameraUsageDescription: Hayame needs camera access to capture profile and listing photos.
         NSFaceIDUsageDescription: Hayame uses Face ID to unlock saved login credentials on this device.
-        NSLocationWhenInUseUsageDescription: Hayame uses your location to show vehicles available near you.
+        NSLocationWhenInUseUsageDescription: Hayame uses your location to show vehicles available near you and, when you list a car, to mark where it is kept.
+        HAYAMEGoogleMapsAPIKey: $(HAYAME_GOOGLE_MAPS_API_KEY)
         HAYAMEAPIBaseURL: https://hayamegh.com
         HAYAMEDevMachineIP: ""
         HAYAMESupabaseURL: https://osvjxsbsuixfsgadzxzo.supabase.co

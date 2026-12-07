@@ -702,6 +702,12 @@ struct ListingEditorScreen: View {
     /// trip), so an unedited form is never stored as a draft.
     @State private var baselineDraft = ListingDraft()
     @State private var noticeDismissTask: Task<Void, Never>?
+    /// Where the car is kept. Saved apart from the listing (only the host and
+    /// Hayame's team may read it), right after the listing itself is saved.
+    @State private var pin: CarPinDTO?
+    @State private var pinDirty = false
+    @State private var isLoadingPin = false
+    @State private var showPinPicker = false
     #if DEBUG
     @State private var debugPickerQuery = ""
     #endif
@@ -711,6 +717,7 @@ struct ListingEditorScreen: View {
     private let createDraftStorageKey = "hayame.host.create_listing_draft.v1"
     private let minListingYear = 2000
     private static let photoRequiredMessage = "Add at least one photo before publishing."
+    private static let pinRequiredMessage = "Mark where the car is kept on the map."
     private static let topAnchorID = "listing-editor-top"
     private static let bottomAnchorID = "listing-editor-bottom"
     private static let outsideAnchorID = "listing-editor-outside"
@@ -914,6 +921,20 @@ struct ListingEditorScreen: View {
                 onPrimary: handlePrimaryAction
             )
         }
+        .fullScreenCover(isPresented: $showPinPicker) {
+            CarPinPickerSheet(
+                initialPin: pin,
+                placeHint: [draft.city, draft.region]
+                    .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                    .filter { !$0.isEmpty }
+                    .joined(separator: ", ")
+            ) { chosen in
+                pin = chosen
+                pinDirty = true
+                if editorError == Self.pinRequiredMessage { editorError = nil }
+            }
+        }
+        .task { await loadExistingPin() }
         .sheet(item: $activePicker) { picker in
             ListingEditorSearchSheet(
                 title: picker.title,
@@ -1430,6 +1451,15 @@ struct ListingEditorScreen: View {
                             .foregroundStyle(HayameTheme.mutedText)
                     }
                 }
+                ListingEditorSectionCard {
+                    CarPinField(
+                        pin: pin,
+                        isLoading: isLoadingPin,
+                        error: editorError == Self.pinRequiredMessage ? editorError : nil
+                    ) {
+                        showPinPicker = true
+                    }
+                }
             }
 
         case .featuresAndRules:
@@ -1669,7 +1699,8 @@ struct ListingEditorScreen: View {
             step: .location,
             lines: [
                 draft.region.isEmpty ? "Region pending" : draft.region,
-                draft.city.isEmpty ? "City pending" : draft.city
+                draft.city.isEmpty ? "City pending" : draft.city,
+                pin == nil ? "Car's spot not marked yet" : "Car's spot: \(pin?.label ?? "marked on the map")"
             ]
         )
 
@@ -1968,6 +1999,7 @@ struct ListingEditorScreen: View {
             switch mode {
             case .create:
                 let created = try await appState.createListingNow(from: draft)
+                await savePinIfChanged(carID: created.id)
                 let uploadsToProcess = Array(pendingUploads.prefix(maxPhotos))
                 clearCreateDraft()
                 pendingUploads = []
@@ -1984,12 +2016,43 @@ struct ListingEditorScreen: View {
                 dismiss()
             case .edit(let car):
                 _ = try await appState.updateListingNow(car, from: draft)
+                await savePinIfChanged(carID: car.id)
                 appState.hostTab = .cars
                 dismiss()
             }
         } catch {
             editorError = AppState.userFacingMessage(error, fallback: "Something went wrong. Please try again.")
         }
+    }
+
+    /// The pin is kept apart from the listing, so it is saved on its own once
+    /// the listing exists. A failure here never undoes the saved listing.
+    private func savePinIfChanged(carID: String) async {
+        guard let pin, pinDirty else { return }
+        do {
+            try await appState.saveCarPin(carID: carID, pin: pin)
+            pinDirty = false
+        } catch {
+            appState.syncErrorMessage = "The listing was saved, but the car's location pin was not. Open the listing and set the pin again."
+        }
+    }
+
+    /// Editing: shows the pin the host marked before.
+    private func loadExistingPin() async {
+        #if DEBUG
+        // `-HAYAME_OPEN_PIN_PICKER` opens the map for marking the car's spot, for captures.
+        if AppState.isScreenshotMode, ProcessInfo.processInfo.arguments.contains("-HAYAME_OPEN_PIN_PICKER") {
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            showPinPicker = true
+        }
+        #endif
+        guard case .edit(let car) = mode, pin == nil else { return }
+        isLoadingPin = true
+        let location = await appState.carLocation(carID: car.id)
+        if !pinDirty, let existing = location?.pin {
+            pin = existing
+        }
+        isLoadingPin = false
     }
 
     @MainActor
@@ -2219,6 +2282,9 @@ struct ListingEditorScreen: View {
             }
             if draft.city.trimmingCharacters(in: .whitespacesAndNewlines).count < 2 {
                 return "Select a city to continue."
+            }
+            if isCreate && pin == nil {
+                return Self.pinRequiredMessage
             }
         case .featuresAndRules:
             if !["Flexible", "Moderate", "Strict"].contains(draft.cancellationPolicy) {

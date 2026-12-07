@@ -19,8 +19,8 @@ android {
         applicationId = "com.hayame.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 6
-        versionName = "2.3"
+        versionCode = 7
+        versionName = "2.6"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -44,6 +44,18 @@ android {
         buildConfigField("String", "SUPABASE_AVATAR_BUCKET", "\"$supabaseAvatarBucket\"")
         buildConfigField("String", "SUPABASE_STORAGE_BUCKET", "\"$supabaseStorageBucket\"")
         buildConfigField("String", "SUPABASE_HOST_ID_BUCKET", "\"$supabaseHostIdBucket\"")
+
+        // Google Maps (car location maps). The key lives outside the repository:
+        // HAYAME_GOOGLE_MAPS_API_KEY in android-native/local.properties (git-ignored)
+        // or passed with -P. Without one the app builds fine and simply shows no maps.
+        val localProps = Properties().apply {
+            val file = rootProject.file("local.properties")
+            if (file.exists()) file.inputStream().use { load(it) }
+        }
+        val mapsApiKey = ((project.findProperty("HAYAME_GOOGLE_MAPS_API_KEY") as String?)
+            ?: localProps.getProperty("HAYAME_GOOGLE_MAPS_API_KEY"))?.trim().orEmpty()
+        manifestPlaceholders["MAPS_API_KEY"] = mapsApiKey
+        buildConfigField("String", "MAPS_API_KEY", "\"$mapsApiKey\"")
     }
 
     // Release signing. The key and its passwords live outside the repository;
@@ -140,6 +152,7 @@ dependencies {
 
     implementation("com.google.firebase:firebase-messaging-ktx:24.1.0")
     implementation("com.google.android.gms:play-services-location:21.3.0")
+    implementation("com.google.maps.android:maps-compose:6.4.1")
 
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")

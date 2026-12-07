@@ -6,6 +6,8 @@ import com.hayame.app.core.network.AvailabilityRecurringRequest
 import com.hayame.app.core.network.AvailabilitySaveRequest
 import com.hayame.app.core.network.CarCatalogEnvelope
 import com.hayame.app.core.network.CarDetailEnvelope
+import com.hayame.app.core.network.CarLocationEnvelope
+import com.hayame.app.core.network.CarPinDto
 import com.hayame.app.core.network.CarMutationEnvelope
 import com.hayame.app.core.network.CarPhotosEnvelope
 import com.hayame.app.core.network.CarsEnvelope
@@ -36,6 +38,16 @@ class CarsRepository(
     suspend fun getCarDetail(carId: String): CarDetailEnvelope {
         val auth = optionalAuthHeader()
         return api.getCarDetail(id = carId, auth = auth)
+    }
+
+    /** The blurred area for anyone; the exact pin too when the signed-in person is the host. */
+    suspend fun getCarLocation(carId: String): CarLocationEnvelope {
+        val auth = optionalAuthHeader()
+        return api.getCarLocation(id = carId, auth = auth)
+    }
+
+    suspend fun saveCarPin(carId: String, pin: CarPinDto): CarLocationEnvelope {
+        return authedCall { auth -> api.saveCarPin(id = carId, auth = auth, body = pin) }
     }
 
     suspend fun getMyCars(): CarsEnvelope {

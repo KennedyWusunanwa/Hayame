@@ -49,6 +49,19 @@ interface HayameApi {
         @Header("Authorization") auth: String? = null,
     ): CarDetailEnvelope
 
+    @GET("api/cars/{id}/location")
+    suspend fun getCarLocation(
+        @Path("id") id: String,
+        @Header("Authorization") auth: String? = null,
+    ): CarLocationEnvelope
+
+    @PUT("api/cars/{id}/location")
+    suspend fun saveCarPin(
+        @Path("id") id: String,
+        @Header("Authorization") auth: String,
+        @Body body: CarPinDto,
+    ): CarLocationEnvelope
+
     @POST("api/cars")
     suspend fun createCar(
         @Header("Authorization") auth: String,

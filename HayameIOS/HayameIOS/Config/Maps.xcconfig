@@ -1,0 +1,10 @@
+// Google Maps key for the car location maps.
+//
+// The key itself is kept out of the repository, in Secrets.xcconfig next to this
+// file (git-ignored), as one line:
+//
+//     HAYAME_GOOGLE_MAPS_API_KEY = AIza...
+//
+// Without it the app builds fine and draws its maps with Apple Maps instead.
+HAYAME_GOOGLE_MAPS_API_KEY =
+#include? "Secrets.xcconfig"
