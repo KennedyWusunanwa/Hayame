@@ -29,6 +29,8 @@ import {
 import { useLocations } from "@/lib/use-locations";
 import { useCarCatalog } from "@/lib/use-car-catalog";
 import { friendlyError } from "@/lib/client-errors";
+import { CarPinPicker } from "@/components/map/car-pin-picker";
+import type { CarPin } from "@/lib/car-location-shared";
 
 type FormValues = z.infer<typeof carFormSchema>;
 type ExistingPhoto = {
@@ -44,6 +46,8 @@ type Props = {
   existingPhotos?: ExistingPhoto[];
   /** Shows "Make cover" on each photo. Admin edit page only. */
   canChooseCover?: boolean;
+  /** The exact spot already marked for this car, if any. */
+  initialPin?: CarPin | null;
 };
 
 const qualityChecklist = [
@@ -76,6 +80,7 @@ export function CarForm({
   redirectTo,
   existingPhotos = [],
   canChooseCover = false,
+  initialPin = null,
 }: Props) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
@@ -86,6 +91,11 @@ export function CarForm({
   const [draftCarId, setDraftCarId] = useState<string | null>(carId ?? null);
   const [photoMutatingId, setPhotoMutatingId] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [pin, setPin] = useState<CarPin | null>(initialPin);
+  const [pinDirty, setPinDirty] = useState(false);
+  const [pinError, setPinError] = useState<string | null>(null);
+  // Only insist on a pin when the map actually loaded for this person.
+  const [mapAvailable, setMapAvailable] = useState(false);
   const createMode = !carId;
   const redirectPath = redirectTo ?? "/host/cars";
   const postSubmitBasePath = redirectTo ?? "/host";
@@ -173,6 +183,13 @@ export function CarForm({
       );
       return;
     }
+    if (createMode && mapAvailable && !pin) {
+      const message =
+        "Mark where the car is kept on the map before you submit.";
+      setPinError(message);
+      setError(message);
+      return;
+    }
     const payloadValues = {
       ...values,
       // Only send delivery_fee when delivery is enabled.
@@ -220,6 +237,19 @@ export function CarForm({
         !createMode && payload?.data?.approval_status === "approved";
       if (!carId && newCarId) {
         setDraftCarId(newCarId);
+      }
+
+      // The pin is kept apart from the listing (only Hayame's team may read
+      // it), so it is saved with its own request once the car exists.
+      if (newCarId && pin && pinDirty) {
+        const pinSaved = await saveCarPin(newCarId, pin);
+        if (pinSaved) {
+          setPinDirty(false);
+        } else {
+          nonBlockingWarnings.push(
+            "The listing was saved, but the car's location pin was not. Open the listing and set the pin again.",
+          );
+        }
       }
 
       if (newCarId && files.length > 0) {
@@ -682,6 +712,20 @@ export function CarForm({
           {errors.city?.message ? (
             <p className="text-xs text-red-600">{errors.city.message}</p>
           ) : null}
+        </div>
+        <div className="md:col-span-2">
+          <CarPinPicker
+            value={pin}
+            onChange={(next) => {
+              setPin(next);
+              setPinDirty(true);
+              setPinError(null);
+            }}
+            city={watch("city")}
+            region={watch("region")}
+            onAvailability={setMapAvailable}
+            error={pinError}
+          />
         </div>
         <div className="space-y-2">
           <label className="text-sm font-semibold text-gray-700">
@@ -1335,4 +1379,18 @@ function navigateAfterSubmit(
       window.location.assign(targetUrl.toString());
     }
   }, 900);
+}
+
+/** Saves the exact spot for a car. False when it could not be saved. */
+async function saveCarPin(carId: string, pin: CarPin) {
+  try {
+    const res = await fetch(`/api/cars/${carId}/location`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ lat: pin.lat, lng: pin.lng, label: pin.label }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
 }

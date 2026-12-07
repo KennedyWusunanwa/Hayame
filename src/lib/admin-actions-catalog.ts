@@ -23,6 +23,8 @@ export const ACTION_CATALOG: Record<string, { label: string; severity: AdminSeve
   listing_edited_by_admin: { label: "Edited a listing as admin", severity: "important" },
   listing_cover_changed: { label: "Chose a listing's cover photo", severity: "info" },
   listing_edited_by_host: { label: "Host edited a live listing", severity: "important" },
+  listing_location_set_by_host: { label: "Host set a car's location pin", severity: "info" },
+  listing_location_set_by_admin: { label: "Set a car's location pin", severity: "important" },
   "errors.cleared": { label: "Cleared resolved error reports", severity: "important" },
   "audit.exported": { label: "Exported the audit log", severity: "important" },
   "maintenance.enabled": { label: "Turned maintenance mode on", severity: "critical" },

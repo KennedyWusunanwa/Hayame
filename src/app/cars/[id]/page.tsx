@@ -35,6 +35,8 @@ import { formatCurrency, getInitials, minimumTripNights, tripDaysLabel } from "@
 import { carShareUrl } from "@/lib/site-url";
 import { Reveal } from "@/components/ui/reveal";
 import { COVER_FIRST } from "@/lib/car-photos";
+import { CarAreaCard } from "@/components/map/car-area-map";
+import { getCarArea } from "@/lib/car-location";
 
 export const dynamic = "force-dynamic";
 
@@ -171,6 +173,10 @@ export default async function CarDetailPage({ params }: PageProps) {
   if (!car) {
     return <NotFoundState />;
   }
+
+  // Only the blurred circle is fetched for this page. The exact pin never
+  // leaves the server here, whoever is looking.
+  const area = await getCarArea(car.id);
 
   const galleryImages = Array.from(
     new Set(
@@ -375,6 +381,14 @@ export default async function CarDetailPage({ params }: PageProps) {
               )}
             </CardContent>
           </Card>
+
+          {area ? (
+            <CarAreaCard
+              area={area}
+              placeName={car.city}
+              className="order-6 lg:order-none"
+            />
+          ) : null}
 
           <Card className="order-7 lg:order-none">
             <CardHeader>

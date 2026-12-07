@@ -6,6 +6,7 @@ import { AvailabilityForm } from "@/components/availability-form";
 import { requireAdmin } from "@/lib/admin-auth";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { loadCarPhotos } from "@/lib/car-photos";
+import { getCarPin } from "@/lib/car-location";
 
 type PageProps = {
   params: { id: string } | Promise<{ id: string }>;
@@ -26,6 +27,7 @@ export default async function AdminEditCarPage({ params }: PageProps) {
 
   // Cover first, then in the order added.
   const existingPhotos = await loadCarPhotos(admin, car.id).catch(() => []);
+  const initialPin = await getCarPin(car.id);
   const { data: owner } = car.owner_id
     ? await admin
         .from("profiles")
@@ -97,6 +99,7 @@ export default async function AdminEditCarPage({ params }: PageProps) {
             redirectTo="/admin?tab=vehicles"
             existingPhotos={existingPhotos}
             canChooseCover
+            initialPin={initialPin}
             defaultValues={{
               title: car.title ?? "",
               description: car.description ?? "",

@@ -20,15 +20,15 @@ const csp = [
   "object-src 'none'",
   "frame-ancestors 'self'",
   "form-action 'self'",
-  // Paystack's pay window, TrustedSite's badge.
-  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""} https://js.paystack.co https://checkout.paystack.com https://cdn.ywxi.net https://www.trustedsite.com`,
-  "style-src 'self' 'unsafe-inline' https://paystack.com https://*.paystack.com https://*.paystack.co",
-  // Car photos (Supabase storage), stock photos, video thumbnails, trust badges.
-  "img-src 'self' data: blob: https://*.supabase.co https://images.unsplash.com https://images.pexels.com https://img.youtube.com https://i.ytimg.com https://cdn.ywxi.net https://*.trustedsite.com https://fortifynet.com https://www.scorifya.com https://*.paystack.co https://*.paystack.com",
-  "font-src 'self' data:",
+  // Paystack's pay window, TrustedSite's badge, Google Maps.
+  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""} https://js.paystack.co https://checkout.paystack.com https://cdn.ywxi.net https://www.trustedsite.com https://maps.googleapis.com https://maps.gstatic.com`,
+  "style-src 'self' 'unsafe-inline' https://paystack.com https://*.paystack.com https://*.paystack.co https://fonts.googleapis.com",
+  // Car photos (Supabase storage), stock photos, video thumbnails, trust badges, map tiles.
+  "img-src 'self' data: blob: https://*.supabase.co https://images.unsplash.com https://images.pexels.com https://img.youtube.com https://i.ytimg.com https://cdn.ywxi.net https://*.trustedsite.com https://fortifynet.com https://www.scorifya.com https://*.paystack.co https://*.paystack.com https://maps.googleapis.com https://maps.gstatic.com https://*.googleapis.com https://*.gstatic.com https://*.ggpht.com",
+  "font-src 'self' data: https://fonts.gstatic.com",
   "media-src 'self' blob: https://*.supabase.co",
-  // Supabase (data, sign-in, live messages), Paystack, TrustedSite's settings file.
-  `connect-src 'self' https://*.supabase.co wss://*.supabase.co https://api.paystack.co https://*.paystack.co https://*.paystack.com https://cdn.ywxi.net https://*.trustedsite.com https://s3-us-west-2.amazonaws.com${isDev ? " ws://localhost:* http://localhost:*" : ""}`,
+  // Supabase (data, sign-in, live messages), Paystack, TrustedSite's settings file, Google Maps.
+  `connect-src 'self' https://*.supabase.co wss://*.supabase.co https://api.paystack.co https://*.paystack.co https://*.paystack.com https://cdn.ywxi.net https://*.trustedsite.com https://s3-us-west-2.amazonaws.com https://maps.googleapis.com https://*.googleapis.com https://maps.gstatic.com${isDev ? " ws://localhost:* http://localhost:*" : ""}`,
   "frame-src 'self' https://checkout.paystack.com https://*.paystack.co https://*.paystack.com https://www.trustedsite.com https://www.youtube.com https://www.youtube-nocookie.com",
   "worker-src 'self' blob:",
   "manifest-src 'self'",
