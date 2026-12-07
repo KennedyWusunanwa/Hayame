@@ -11,6 +11,8 @@ import { resolveCarImages } from "@/lib/car-images";
 import { deriveHostBadgeType, hostBadgeLabel } from "@/lib/host-badges";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { formatCurrency, getInitials } from "@/lib/utils";
+import { CarPinMap } from "@/components/map/car-pin-map";
+import { areaForPin, getCarPin } from "@/lib/car-location";
 
 type PageProps = {
   params: { id: string } | Promise<{ id: string }>;
@@ -94,6 +96,10 @@ export default async function AdminListingPreviewPage({ params }: PageProps) {
     emailVerified: car.owner?.email_verified,
   });
   const hostLabel = hostBadgeLabel(hostType);
+
+  // Admins see the exact spot; renters only ever get the circle around it.
+  const pin = await getCarPin(car.id);
+  const area = pin ? areaForPin(car.id, pin) : null;
 
   return (
     <div className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6 sm:py-8">
@@ -193,6 +199,28 @@ export default async function AdminListingPreviewPage({ params }: PageProps) {
                   <p className="text-xs text-gray-600">No features selected.</p>
                 ) : null}
               </div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>Exact location (admins only)</CardTitle>
+            </CardHeader>
+            <CardContent>
+              {pin && area ? (
+                <CarPinMap pin={pin} area={area} title={car.title} />
+              ) : (
+                <p className="text-sm text-gray-700">
+                  The host has not marked where this car is kept.{" "}
+                  <Link
+                    href={`/admin/cars/${car.id}/edit`}
+                    className="font-semibold text-brand"
+                  >
+                    Set the pin yourself
+                  </Link>{" "}
+                  or ask the host to add it from their listing.
+                </p>
+              )}
             </CardContent>
           </Card>
         </div>

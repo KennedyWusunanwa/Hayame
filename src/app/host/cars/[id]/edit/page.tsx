@@ -4,6 +4,7 @@ import { CarForm } from "@/components/car-form";
 import { AvailabilityForm } from "@/components/availability-form";
 import type { Database } from "@/lib/database.types";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { getCarPin } from "@/lib/car-location";
 
 type PageProps = {
   params: { id: string } | Promise<{ id: string }>;
@@ -43,6 +44,10 @@ export default async function EditCarPage({ params }: PageProps) {
       (photo) => Boolean(photo.id && photo.url),
     ) ?? [];
 
+  // The host may see their own car's exact pin (the car was loaded above
+  // with owner_id = this user).
+  const initialPin = await getCarPin(hydratedCar.id);
+
   return (
     <div className="space-y-6">
       <div>
@@ -62,6 +67,7 @@ export default async function EditCarPage({ params }: PageProps) {
           <CarForm
             carId={hydratedCar.id}
             existingPhotos={existingPhotos}
+            initialPin={initialPin}
             defaultValues={{
               title: hydratedCar.title ?? "",
               description: hydratedCar.description ?? "",
