@@ -17,6 +17,7 @@ import {
   MessageCircle,
   Newspaper,
   Smartphone,
+  ArrowRight,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -41,11 +42,29 @@ const mainLinks: { href: string; label: string; icon: LucideIcon; enabled?: bool
   { href: "/prices", label: "Prices", icon: Gauge, enabled: siteFlags.marketing.pricesPage },
   { href: "/blog", label: "Blog", icon: Newspaper, enabled: siteFlags.marketing.blogPage },
   { href: "/download", label: "Get the app", icon: Smartphone },
+  { href: "/contact", label: "Contact", icon: LifeBuoy },
 ].filter((link) => link.enabled ?? true);
 
 function initials(name: string) {
   const parts = name.replace(/@.*/, "").split(/[\s._-]+/).filter(Boolean);
   return ((parts[0]?.[0] ?? "") + (parts[1]?.[0] ?? "")).toUpperCase() || "H";
+}
+
+/** The member's own profile picture, or their initials if there is none (or it fails to load). */
+function Avatar({ src, name, className }: { src: string | null; name: string; className: string }) {
+  const [failed, setFailed] = useState(false);
+  return (
+    <span
+      className={`relative flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#0A2B54] font-bold text-white ${className}`}
+    >
+      {src && !failed ? (
+        // Profile pictures come from storage at any size, so a plain image.
+        <img src={src} alt="" className="h-full w-full object-cover" onError={() => setFailed(true)} />
+      ) : (
+        initials(name)
+      )}
+    </span>
+  );
 }
 
 function CountBadge({ count, className = "" }: { count: number; className?: string }) {
@@ -59,6 +78,8 @@ function CountBadge({ count, className = "" }: { count: number; className?: stri
   );
 }
 
+const PROMO_KEY = "hayame-host-promo-closed";
+
 async function signOut() {
   const supabase = createSupabaseBrowserClient();
   await supabase.auth.signOut();
@@ -68,12 +89,30 @@ async function signOut() {
 export function Navbar() {
   const pathname = usePathname();
   const [userName, setUserName] = useState<string | null>(null);
+  const [userAvatar, setUserAvatar] = useState<string | null>(null);
   const [isHost, setIsHost] = useState(false);
   const [hostStatus, setHostStatus] = useState<
     "pending" | "approved" | "rejected" | null
   >(null);
   const [hostBookingAlertCount, setHostBookingAlertCount] = useState(0);
   const [mobileOpen, setMobileOpen] = useState(false);
+  // The "list your car" bar: only for people who aren't hosts, closable, and
+  // kept closed in this browser. Hidden until we know who is signed in.
+  const [userChecked, setUserChecked] = useState(false);
+  const [promoClosed, setPromoClosed] = useState(true);
+  useEffect(() => {
+    try {
+      setPromoClosed(localStorage.getItem(PROMO_KEY) === "1");
+    } catch {
+      setPromoClosed(false);
+    }
+  }, []);
+  const closePromo = () => {
+    setPromoClosed(true);
+    try {
+      localStorage.setItem(PROMO_KEY, "1");
+    } catch {}
+  };
   const { unreadCount } = useMessaging();
 
   const supabaseRef = useRef<ReturnType<
@@ -90,6 +129,7 @@ export function Navbar() {
       const user = session?.user;
       if (!user) {
         setUserName(null);
+        setUserAvatar(null);
         setIsHost(false);
         setHostStatus(null);
         setHostBookingAlertCount(0);
@@ -97,20 +137,31 @@ export function Navbar() {
       }
       const { data: profile } = await (supabase as any)
         .from("profiles")
-        .select("full_name")
+        .select("full_name, first_name, last_name, avatar_url")
         .eq("id", user.id)
         .maybeSingle();
-      const profileName = String(
-        (profile as { full_name?: string | null } | null)?.full_name ?? "",
-      ).trim();
-      const metadataName = String(
-        (user.user_metadata as any)?.full_name ?? "",
-      ).trim();
-      const username = String(
-        (user.user_metadata as any)?.username ?? "",
-      ).trim();
-      const fallbackName = user.email || "Account";
-      setUserName(username || profileName || metadataName || fallbackName);
+      const p = (profile ?? {}) as {
+        full_name?: string | null;
+        first_name?: string | null;
+        last_name?: string | null;
+        avatar_url?: string | null;
+      };
+      const meta = (user.user_metadata ?? {}) as Record<string, unknown>;
+      const clean = (value: unknown) => {
+        const text = typeof value === "string" ? value.trim() : "";
+        return text && !text.includes("@") ? text : "";
+      };
+      // A real name first; never the email address.
+      const name =
+        clean(p.full_name) ||
+        clean([p.first_name, p.last_name].filter(Boolean).join(" ")) ||
+        clean(meta.full_name) ||
+        clean(meta.name) ||
+        clean(meta.username) ||
+        "My account";
+      setUserName(name);
+      const avatar = String(p.avatar_url ?? meta.avatar_url ?? meta.picture ?? "").trim();
+      setUserAvatar(/^https:\/\//.test(avatar) ? avatar : null);
       const res = await fetch("/api/host-status", { cache: "no-store" });
       if (res.ok) {
         const payload = (await res.json()) as {
@@ -164,6 +215,8 @@ export function Navbar() {
       setIsHost(false);
       setHostStatus(null);
       setHostBookingAlertCount(0);
+    } finally {
+      setUserChecked(true);
     }
   }, []);
 
@@ -228,6 +281,42 @@ export function Navbar() {
 
   return (
     <header className="sticky top-0 z-30 border-b border-border/70 bg-white/95 backdrop-blur-md">
+      {userChecked && !isHost && !promoClosed ? (
+        <div className="border-b border-sky-100 bg-sky-50">
+          <div className="mx-auto flex max-w-6xl items-center gap-2 px-4 py-1.5 sm:px-6">
+            <Link
+              href="/become-host"
+              className="flex min-w-0 flex-1 items-center justify-center gap-2 text-[0.8rem] font-semibold text-sky-900 hover:text-brand sm:text-sm"
+            >
+              <span className="truncate">
+                {hostStatus === "pending" ? (
+                  "Your host application is being reviewed"
+                ) : (
+                  <>
+                    <span className="hidden sm:inline">Join Hayame hosts already earning from their cars</span>
+                    <span className="sm:hidden">Earn from your car on Hayame</span>
+                  </>
+                )}
+              </span>
+              {hostStatus === "pending" ? null : (
+                <span className="inline-flex shrink-0 items-center gap-1 text-brand">
+                  <span className="hidden sm:inline">Apply to list your car</span>
+                  <span className="sm:hidden">Apply</span>
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </span>
+              )}
+            </Link>
+            <button
+              type="button"
+              onClick={closePromo}
+              aria-label="Close"
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-sky-900/70 transition hover:bg-sky-100 hover:text-sky-900"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      ) : null}
       <div className="mx-auto flex h-16 max-w-6xl items-center gap-3 px-4 sm:px-6 lg:h-[72px]">
         <Link href="/" className="shrink-0" aria-label="Hayame home">
           <Image
@@ -277,8 +366,8 @@ export function Navbar() {
                     className="hidden items-center gap-2 rounded-full border border-border py-1 pl-1 pr-3 transition hover:border-brand/40 hover:bg-gray-50 lg:inline-flex"
                     aria-label="Your account"
                   >
-                    <span className="relative flex h-8 w-8 items-center justify-center rounded-full bg-[#0A2B54] text-xs font-bold text-white">
-                      {initials(userName)}
+                    <span className="relative">
+                      <Avatar src={userAvatar} name={userName} className="h-8 w-8 text-xs" />
                       {hostBookingAlertCount > 0 ? (
                         <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-brand ring-2 ring-white" />
                       ) : null}
@@ -294,9 +383,7 @@ export function Navbar() {
                     className="z-50 w-72 rounded-2xl border border-border/80 bg-white p-2 shadow-[0_24px_48px_-20px_rgba(10,43,84,0.35)]"
                   >
                     <div className="flex items-center gap-3 px-3 pb-3 pt-2">
-                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#0A2B54] text-sm font-bold text-white">
-                        {initials(userName)}
-                      </span>
+                      <Avatar src={userAvatar} name={userName} className="h-10 w-10 text-sm" />
                       <div className="min-w-0">
                         <p className="truncate text-sm font-bold text-[#0A2B54]">{userName}</p>
                         <p className="text-xs text-gray-500">{roleLabel}</p>
@@ -374,9 +461,7 @@ export function Navbar() {
               <div className="flex-1 overflow-y-auto px-3 py-4">
                 {userName ? (
                   <div className="mb-4 flex items-center gap-3 rounded-2xl bg-[#F0F6FC] px-4 py-3">
-                    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#0A2B54] text-sm font-bold text-white">
-                      {initials(userName)}
-                    </span>
+                    <Avatar src={userAvatar} name={userName} className="h-11 w-11 text-sm" />
                     <div className="min-w-0">
                       <p className="truncate font-bold text-[#0A2B54]">{userName}</p>
                       <p className="text-xs text-gray-500">{roleLabel}</p>
@@ -385,7 +470,7 @@ export function Navbar() {
                 ) : null}
 
                 <nav aria-label="Main" className="space-y-0.5">
-                  {[mainLinks[0], hostLink, ...mainLinks.slice(1), { href: "/contact", label: "Contact us", icon: LifeBuoy }]
+                  {[mainLinks[0], hostLink, ...mainLinks.slice(1)]
                     .filter(Boolean)
                     .map((link) => {
                       const active = isActivePrefix(link.href);
