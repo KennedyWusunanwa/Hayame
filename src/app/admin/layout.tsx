@@ -117,6 +117,7 @@ export default async function AdminLayout({ children }: { children: ReactNode })
       title: "Site",
       items: [
         { label: "Maintenance mode", href: "/admin/maintenance", icon: "maintenance", flag: maintenanceOn ? "ON" : undefined, show: allow("maintenance.manage") },
+        { label: "Blog", href: "/admin/blog", icon: "blog", show: allow("content.manage") },
         { label: "Seasonal themes", href: "/admin/themes", icon: "themes", flag: themeLive ? "ON" : undefined, show: allow("maintenance.manage") },
         { label: "Car makes & models", href: "/admin/filters", icon: "filters", show: allow("filters.manage") },
         { label: "Error reports", href: "/admin/errors", icon: "errors", show: allow("errors.view") },

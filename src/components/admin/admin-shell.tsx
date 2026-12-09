@@ -27,6 +27,7 @@ import {
   Users,
   Wallet,
   X,
+  Newspaper,
   type LucideIcon,
 } from "lucide-react";
 import { Spinner } from "@/components/ui/spinner";
@@ -49,6 +50,7 @@ const ICONS: Record<string, LucideIcon> = {
   analytics: BarChart3,
   maintenance: Construction,
   themes: Sparkles,
+  blog: Newspaper,
   filters: SlidersHorizontal,
   errors: AlertTriangle,
   team: UserCog,
