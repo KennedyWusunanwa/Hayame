@@ -27,6 +27,7 @@ const EXEMPT_PREFIXES = [
 ];
 const EXEMPT_EXACT = new Set([
   "/robots.txt",
+  "/google37e957802ebf38f4.html",
   "/sitemap.xml",
   "/site.webmanifest",
   "/opengraph-image",
