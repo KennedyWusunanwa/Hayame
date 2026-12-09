@@ -14,7 +14,10 @@ const DESCRIPTION =
 export const metadata: Metadata = {
   title: "Blog | Hayame",
   description: DESCRIPTION,
-  alternates: { canonical: "/blog" },
+  alternates: {
+    canonical: "/blog",
+    types: { "application/rss+xml": [{ url: "/blog/rss.xml", title: "The Hayame blog" }] },
+  },
   openGraph: { title: "The Hayame blog", description: DESCRIPTION, url: "/blog", type: "website" },
 };
 
