@@ -1254,7 +1254,11 @@ export default async function AdminPage({
               </div>
               <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
                 {(cars ?? []).map((car: any) => {
-                  const bookings = bookingsByCar.get(car.id) ?? [];
+                  // Only real trips: abandoned checkouts, cancellations and refunds stay out of the
+                  // count and the "Next trip" pill (an abandoned checkout showed as a next trip).
+                  const bookings = (bookingsByCar.get(car.id) ?? []).filter((b: any) =>
+                    ["pending", "awaiting_host", "confirmed", "completed"].includes(String(b.status)),
+                  );
                   const blocks = (blocksByCar.get(car.id) ?? []).filter(
                     (b: any) => b.available === false,
                   );
@@ -1269,7 +1273,10 @@ export default async function AdminPage({
                   const status = vehicleStatus(car);
                   const todayIso = new Date().toISOString().slice(0, 10);
                   const nextTrip = [...bookings]
-                    .filter((b: any) => String(b.end_date ?? "") >= todayIso)
+                    .filter(
+                      (b: any) =>
+                        b.status !== "completed" && String(b.end_date ?? "") >= todayIso,
+                    )
                     .sort((a: any, b: any) =>
                       String(a.start_date).localeCompare(String(b.start_date)),
                     )[0];
