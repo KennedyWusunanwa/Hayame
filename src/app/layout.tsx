@@ -36,6 +36,8 @@ export const metadata: Metadata = {
   description:
     "Rent a car by the day from verified hosts across Ghana, or earn from the car you own. Pay with Mobile Money, card or bank transfer.",
   manifest: "/site.webmanifest",
+  // Safari on iPhone/iPad shows Apple's "Get" banner for the App Store app (Smart App Banner).
+  itunes: { appId: "6760410961" },
   openGraph: {
     title: "Hayame - Ghana's No.1 Car Rental Service",
     description:
