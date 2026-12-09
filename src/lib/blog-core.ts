@@ -329,3 +329,61 @@ export function firstImage(body: string) {
   const block = parseMarkdown(body).find((b) => b.type === "image");
   return block && block.type === "image" ? block.src : null;
 }
+
+// ---------------------------------------------------------------------------
+// HTML for the RSS feed (other sites copy posts from it). Built from the same
+// parsed blocks, with every piece of text escaped.
+
+const SITE_URL = "https://www.hayamegh.com";
+
+function escapeHtml(text: string) {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function absolute(url: string) {
+  return url.startsWith("/") ? `${SITE_URL}${url}` : url;
+}
+
+function inlineHtml(nodes: Inline[]): string {
+  return nodes
+    .map((node) => {
+      switch (node.type) {
+        case "text":
+          return escapeHtml(node.text);
+        case "strong":
+          return `<strong>${inlineHtml(node.children)}</strong>`;
+        case "em":
+          return `<em>${inlineHtml(node.children)}</em>`;
+        case "link":
+          return `<a href="${escapeHtml(absolute(node.href))}">${inlineHtml(node.children)}</a>`;
+      }
+    })
+    .join("");
+}
+
+export function markdownToHtml(markdown: string) {
+  return parseMarkdown(markdown)
+    .map((block) => {
+      switch (block.type) {
+        case "heading":
+          return `<h${block.level}>${inlineHtml(block.children)}</h${block.level}>`;
+        case "paragraph":
+          return `<p>${inlineHtml(block.children)}</p>`;
+        case "image":
+          return `<figure><img src="${escapeHtml(absolute(block.src))}" alt="${escapeHtml(block.alt)}" />${
+            block.alt ? `<figcaption>${escapeHtml(block.alt)}</figcaption>` : ""
+          }</figure>`;
+        case "quote":
+          return `<blockquote><p>${inlineHtml(block.children)}</p></blockquote>`;
+        case "list": {
+          const tag = block.ordered ? "ol" : "ul";
+          return `<${tag}>${block.items.map((item) => `<li>${inlineHtml(item)}</li>`).join("")}</${tag}>`;
+        }
+      }
+    })
+    .join("\n");
+}

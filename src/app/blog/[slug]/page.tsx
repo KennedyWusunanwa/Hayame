@@ -23,7 +23,10 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return {
     title: `${title} | Hayame`,
     description,
-    alternates: { canonical: `/blog/${post.slug}` },
+    alternates: {
+      canonical: `/blog/${post.slug}`,
+      types: { "application/rss+xml": [{ url: "/blog/rss.xml", title: "The Hayame blog" }] },
+    },
     authors: [{ name: post.author }],
     openGraph: {
       type: "article",

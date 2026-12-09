@@ -2,6 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { requireAdmin } from "@/lib/admin-auth";
+import { pingIndexNow } from "@/lib/indexnow";
 import { logAdminAction } from "@/lib/admin-audit";
 import { normalizeBlogPost, slugify, type BlogPost } from "@/lib/blog-core";
 import {
@@ -96,6 +97,10 @@ export async function saveBlogPostAction(formData: FormData) {
     metadata: { slug: post!.slug, status: post!.status },
     actor,
   });
+  // Tell Bing and the other IndexNow search engines straight away.
+  if (post!.status === "published" || wasLive) {
+    await pingIndexNow([`/blog/${post!.slug}`, "/blog"]);
+  }
   back(id, { notice: intent === "publish" ? "published" : intent === "unpublish" ? "unpublished" : "saved" });
 }
 
