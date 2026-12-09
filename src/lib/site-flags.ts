@@ -4,6 +4,6 @@ export const siteFlags = {
   },
   marketing: {
     pricesPage: false,
-    blogPage: false,
+    blogPage: true,
   },
 } as const;

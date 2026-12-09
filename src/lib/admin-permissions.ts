@@ -26,6 +26,7 @@ export const PERMISSIONS = [
   "errors.view",
   "platform.fee",
   "maintenance.manage",
+  "content.manage",
   "audit.view",
   "audit.export",
   "team.manage",
@@ -54,6 +55,7 @@ export const PERMISSION_LABELS: Record<Permission, string> = {
   "errors.view": "See error reports",
   "platform.fee": "Change the platform fee",
   "maintenance.manage": "Turn maintenance mode and seasonal themes on or off",
+  "content.manage": "Write, publish and delete blog posts",
   "audit.view": "Read the audit log",
   "audit.export": "Export the audit log",
   "team.manage": "Manage admin accounts and roles",
@@ -77,6 +79,7 @@ const ROLE_PERMISSIONS: Record<AdminRole, readonly Permission[] | "all"> = {
     "filters.manage",
     "analytics.view",
     "errors.view",
+    "content.manage",
     "audit.view",
   ],
   support: [
