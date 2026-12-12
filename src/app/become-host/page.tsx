@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { HostApplicationForm } from "@/components/host-application-form";
@@ -9,6 +10,12 @@ export const dynamic = "force-dynamic";
 
 type HostApplicationRow =
   Database["public"]["Tables"]["host_applications"]["Row"];
+
+export const metadata: Metadata = {
+  title: "Become a Host | Earn From Your Car in Ghana | Hayame",
+  description: "Apply to host on Hayame: list your car, set your price and earn when verified renters book it.",
+  alternates: { canonical: "/become-host" },
+};
 
 export default async function BecomeHostPage() {
   const supabase = await createSupabaseServerClient();

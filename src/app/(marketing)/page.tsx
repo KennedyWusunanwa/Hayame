@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { FeaturedCars } from "@/components/marketing/featured-cars";
 import { Hero } from "@/components/marketing/hero";
 import { HostEarnings } from "@/components/marketing/host-earnings";
@@ -88,6 +89,8 @@ const structuredData = {
     },
   ],
 };
+
+export const metadata: Metadata = { alternates: { canonical: "/" } };
 
 export const revalidate = 300;
 

@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { Mail, MapPin } from "lucide-react";
 import { ContactForm } from "@/components/contact-form";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -6,6 +7,12 @@ import {
   SUPPORT_EMAIL,
   getSupportEmailHref,
 } from "@/lib/support";
+
+export const metadata: Metadata = {
+  title: "Contact Hayame | Car Rental Support in Ghana",
+  description: "Get in touch with the Hayame team in Accra about a booking, listing your car or anything else.",
+  alternates: { canonical: "/contact" },
+};
 
 export default function ContactPage() {
   return (

@@ -5,6 +5,7 @@ import { LEGAL_DOCUMENTS, legalFaqJsonLd } from "@/lib/legal-docs";
 const doc = LEGAL_DOCUMENTS.protection;
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/protection" },
   title: "Protection | Hayame",
   description:
     "How Hayame keeps renters, hosts and cars safe in Ghana: identity checks, secure payments, deposits, accidents, damage and disputes, answered question by question.",

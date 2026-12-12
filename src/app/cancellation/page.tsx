@@ -5,6 +5,7 @@ import { LEGAL_DOCUMENTS, legalFaqJsonLd } from "@/lib/legal-docs";
 const doc = LEGAL_DOCUMENTS.cancellation;
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/cancellation" },
   title: "Cancellation Policy | Hayame",
   description:
     "What you get back when a Hayame trip is cancelled: the Flexible, Moderate and Strict policies, deposits, host cancellations, no-shows and how refunds are paid.",
