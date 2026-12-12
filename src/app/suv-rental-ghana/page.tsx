@@ -39,7 +39,7 @@ export default function SuvRentalGhanaPage() {
         {
           "heading": "Prices",
           "paragraphs": [
-            "SUV prices are set by their owners and currently run from {from} to {to} a day. A small Hayame service fee, currently 2%, is added and shown before you pay."
+            "SUV prices are set by their owners and currently run from {from} to {to} a day. A small Hayame service fee is added, and some SUVs carry a refundable deposit or a charge for trips outside Greater Accra. Everything is shown at checkout before you pay."
           ]
         }
       ]}

@@ -51,7 +51,7 @@ export default function ListYourCarGhanaPage() {
       faqs={[
         {
           "question": "How much does it cost to list a car?",
-          "answer": "Nothing. Listing is free and you keep 100% of the price you set. Renters pay a small service fee, currently 2%, on top."
+          "answer": "Nothing. Listing is free and you keep 100% of the price you set. Renters pay a small service fee on top."
         },
         {
           "question": "Can I choose when my car is available?",

@@ -29,9 +29,9 @@ export default function CheapCarRentalGhanaPage() {
       carsHeading="The most affordable cars right now"
       sections={[
         {
-          "heading": "The price you see is the price you pay",
+          "heading": "Everything is shown before you pay",
           "paragraphs": [
-            "Every car shows its daily price. At checkout Hayame adds one small service fee, currently 2%, and shows you the full total before you pay. There are no extra charges added after.",
+            "Every car shows its daily price. At checkout you see the small Hayame service fee and any extras the host has set, such as a refundable deposit, delivery or a charge for leaving Greater Accra, with the full total before you pay. Nothing is added after.",
             "Your payment is held until you confirm you have the car, so you never pay for a car that does not turn up."
           ]
         },
@@ -62,6 +62,7 @@ export default function CheapCarRentalGhanaPage() {
         }
       ]}
       related={[
+        { "href": "/blog/car-rental-prices-accra", "label": "What a car costs in Accra" },
         {
           "href": "/rent-a-car-accra",
           "label": "Rent a car in Accra"

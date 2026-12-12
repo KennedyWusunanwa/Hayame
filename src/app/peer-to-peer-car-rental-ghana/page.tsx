@@ -43,7 +43,7 @@ export default function PeerToPeerCarRentalGhanaPage() {
         {
           "heading": "What it costs",
           "paragraphs": [
-            "Hosts keep 100% of the price they set. Renters pay a small service fee, currently 2%, shown before they pay."
+            "Hosts keep 100% of the price they set. Renters pay a small service fee on top, shown with any deposit or extras before they pay."
           ]
         }
       ]}
@@ -58,7 +58,7 @@ export default function PeerToPeerCarRentalGhanaPage() {
         },
         {
           "question": "Is my booking confirmed straight away?",
-          "answer": "No. Every booking is reviewed before it is confirmed, and you can follow it in your Trips tab. You see the full price, including the small service fee (currently 2%), before you pay."
+          "answer": "No. Every booking is reviewed before it is confirmed, and you can follow it in your Trips tab. You see the full price, with the service fee and any extras, before you pay."
         },
         {
           "question": "How do I pay?",
@@ -66,6 +66,7 @@ export default function PeerToPeerCarRentalGhanaPage() {
         }
       ]}
       related={[
+        { "href": "/blog/turo-in-ghana", "label": "Is there a Turo in Ghana?" },
         {
           "href": "/list-your-car-ghana",
           "label": "List your car in Ghana"

@@ -39,7 +39,7 @@ export default function AirportCarRentalAccraPage() {
         {
           "heading": "Meeting your host at the airport",
           "paragraphs": [
-            "Airport hand-over depends on the host. Before you book, message the host in the Hayame chat with your flight time and ask whether they can meet you at the airport. Once you have the car, confirm it in the app."
+            "Many hosts offer delivery for a small fee, shown on the car's page. Before you book, message the host in the Hayame chat with your flight time and ask whether they can bring the car to the airport. Once you have the car, confirm it in the app."
           ]
         },
         {
@@ -68,6 +68,7 @@ export default function AirportCarRentalAccraPage() {
         }
       ]}
       related={[
+        { "href": "/blog/car-rental-ghana-visitors", "label": "Visiting Ghana? Book before you land" },
         {
           "href": "/rent-a-car-accra",
           "label": "Rent a car in Accra"

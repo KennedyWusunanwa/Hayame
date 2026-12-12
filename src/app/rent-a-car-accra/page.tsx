@@ -41,7 +41,7 @@ export default function RentACarAccraPage() {
           "heading": "What it costs",
           "paragraphs": [
             "Hosts set their own daily prices. In Greater Accra they currently run from {from} to {to} a day. Smaller saloon cars sit at the lower end and large SUVs such as the Land Cruiser at the top.",
-            "On top of the host's price you pay a small Hayame service fee, currently 2%. There is nothing else to add at checkout: the total you see is the total you pay."
+            "On top of the host's price you pay a small Hayame service fee. Some hosts also ask for a refundable deposit, many offer delivery for a small fee, and some charge extra for trips outside Greater Accra. All of it is shown at checkout, before you pay."
           ]
         },
         {
@@ -66,7 +66,7 @@ export default function RentACarAccraPage() {
         },
         {
           "question": "Is my booking confirmed straight away?",
-          "answer": "No. Every booking is reviewed before it is confirmed, and you can follow it in your Trips tab. You see the full price, including the small service fee (currently 2%), before you pay."
+          "answer": "No. Every booking is reviewed before it is confirmed, and you can follow it in your Trips tab. You see the full price, with the service fee and any extras, before you pay."
         },
         {
           "question": "Where do I pick the car up?",
@@ -74,6 +74,7 @@ export default function RentACarAccraPage() {
         }
       ]}
       related={[
+        { "href": "/blog/car-rental-prices-accra", "label": "What a car costs in Accra" },
         {
           "href": "/airport-car-rental-accra",
           "label": "Airport car rental in Accra"
