@@ -59,6 +59,13 @@ const nextConfig: NextConfig = {
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },
+  async redirects() {
+    // The old generated preview images; links already shared still get a picture.
+    return [
+      { source: "/opengraph-image", destination: "/og/hayame-stand-2026-12.jpg", permanent: true },
+      { source: "/twitter-image", destination: "/og/hayame-stand-2026-12.jpg", permanent: true },
+    ];
+  },
   images: {
     // Serve AVIF first (≈20-30% smaller than WebP), then WebP fallback.
     formats: ["image/avif", "image/webp"],
