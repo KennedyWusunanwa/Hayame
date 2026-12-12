@@ -35,7 +35,7 @@ const structuredData = {
       name: "Hayame",
       url: SITE,
       logo: `${SITE}/logo.png`,
-      image: `${SITE}/og/hayame-stand.jpg`,
+      image: `${SITE}/og/hayame-stand-2026-12.jpg`,
       email: SUPPORT_EMAIL,
       description:
         "A car rental marketplace for Ghana. Rent a car by the day from verified hosts, or earn from the car you own.",
@@ -80,7 +80,7 @@ const structuredData = {
       about: { "@id": `${SITE}/#organization` },
       primaryImageOfPage: {
         "@type": "ImageObject",
-        url: `${SITE}/og/hayame-stand.jpg`,
+        url: `${SITE}/og/hayame-stand-2026-12.jpg`,
         width: 1200,
         height: 630,
         caption: "A white SUV with a HAYAME number plate beside the Hayame banner",
@@ -91,7 +91,7 @@ const structuredData = {
       "@id": `${SITE}/#rental`,
       name: "Hayame",
       url: SITE,
-      image: `${SITE}/og/hayame-stand.jpg`,
+      image: `${SITE}/og/hayame-stand-2026-12.jpg`,
       parentOrganization: { "@id": `${SITE}/#organization` },
       address: {
         "@type": "PostalAddress",

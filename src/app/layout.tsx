@@ -27,8 +27,10 @@ const geistMono = Geist_Mono({
 const siteUrl = resolveSiteUrl();
 
 const metadataBase = siteUrl ? new URL(siteUrl) : undefined;
-const socialImage = "/opengraph-image";
-const twitterSocialImage = "/twitter-image";
+// A real photo at a dated address: change the file name whenever the picture changes,
+// so Google, WhatsApp and Facebook fetch it again instead of reusing a cached one.
+const socialImage = "/og/hayame-stand-2026-12.jpg";
+const twitterSocialImage = socialImage;
 
 export const metadata: Metadata = {
   metadataBase,
