@@ -1,17 +1,18 @@
-import { ImageResponse } from "next/og";
-import {
-  socialImageAlt,
-  socialImageSize,
-  SocialPreviewImage,
-} from "@/components/seo/social-preview-image";
-import { getSocialPreviewLogoSrc } from "@/lib/social-preview-logo";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { socialImageAlt, socialImageSize } from "@/components/seo/social-preview-image";
 
+// The picture shown next to Hayame in Google results and in link previews
+// (WhatsApp, X, Facebook): a real photo of the Hayame stand, served as a
+// small JPEG so every app shows it (WhatsApp skips previews over ~300 KB).
 export const runtime = "nodejs";
 export const alt = socialImageAlt;
 export const size = socialImageSize;
-export const contentType = "image/png";
+export const contentType = "image/jpeg";
 
-export default async function TwitterImage() {
-  const logoSrc = await getSocialPreviewLogoSrc();
-  return new ImageResponse(<SocialPreviewImage logoSrc={logoSrc} />, size);
+export default async function Image() {
+  const photo = await readFile(join(process.cwd(), "public", "og", "hayame-stand.jpg"));
+  return new Response(new Uint8Array(photo), {
+    headers: { "Content-Type": "image/jpeg", "Cache-Control": "public, max-age=86400" },
+  });
 }

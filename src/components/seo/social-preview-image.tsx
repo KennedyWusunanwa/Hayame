@@ -1,4 +1,5 @@
-export const socialImageAlt = "Hayame logo on white background";
+export const socialImageAlt =
+  "A white SUV with a HAYAME number plate beside the Hayame banner: Rent a car. Or earn from yours.";
 export const socialImageSize = {
   width: 1200,
   height: 630,

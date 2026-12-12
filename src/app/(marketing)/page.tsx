@@ -35,6 +35,7 @@ const structuredData = {
       name: "Hayame",
       url: SITE,
       logo: `${SITE}/logo.png`,
+      image: `${SITE}/og/hayame-stand.jpg`,
       email: SUPPORT_EMAIL,
       description:
         "A car rental marketplace for Ghana. Rent a car by the day from verified hosts, or earn from the car you own.",
@@ -71,11 +72,26 @@ const structuredData = {
       },
     },
     {
+      "@type": "WebPage",
+      "@id": `${SITE}/#webpage`,
+      url: SITE,
+      name: "Car Rental in Ghana | Self-Drive & Car Sharing | Hayame",
+      isPartOf: { "@id": `${SITE}/#website` },
+      about: { "@id": `${SITE}/#organization` },
+      primaryImageOfPage: {
+        "@type": "ImageObject",
+        url: `${SITE}/og/hayame-stand.jpg`,
+        width: 1200,
+        height: 630,
+        caption: "A white SUV with a HAYAME number plate beside the Hayame banner",
+      },
+    },
+    {
       "@type": "AutoRental",
       "@id": `${SITE}/#rental`,
       name: "Hayame",
       url: SITE,
-      image: `${SITE}/opengraph-image`,
+      image: `${SITE}/og/hayame-stand.jpg`,
       parentOrganization: { "@id": `${SITE}/#organization` },
       address: {
         "@type": "PostalAddress",
