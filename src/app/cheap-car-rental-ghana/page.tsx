@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { SeoLandingTemplate } from "@/components/seo/landing-template";
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/cheap-car-rental-ghana" },
   title: "Cheap Car Rental Ghana | Hayame",
   description:
     "Browse budget-friendly car rentals in Ghana. Filter by price, seats, and transmission on Hayame.",

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { SeoLandingTemplate } from "@/components/seo/landing-template";
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/airport-car-rental-accra" },
   title: "Airport Car Rental Accra | Hayame",
   description:
     "Plan your Accra airport pickup with peer-to-peer car rentals. Check listing details and booking flow on Hayame.",

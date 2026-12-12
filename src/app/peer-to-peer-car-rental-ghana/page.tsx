@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { SeoLandingTemplate } from "@/components/seo/landing-template";
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/peer-to-peer-car-rental-ghana" },
   title: "Peer-to-Peer Car Rental Ghana | Hayame",
   description:
     "Learn how peer-to-peer car rental works in Ghana with Hayame for both guests and hosts.",

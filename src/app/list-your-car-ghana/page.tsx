@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { SeoLandingTemplate } from "@/components/seo/landing-template";
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/list-your-car-ghana" },
   title: "List Your Car in Ghana | Hayame",
   description:
     "Apply to become a host and list your car on Hayame. Manage listings, availability, and bookings from your dashboard.",

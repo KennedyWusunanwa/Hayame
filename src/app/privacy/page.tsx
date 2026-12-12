@@ -7,6 +7,7 @@ import { PrivacyChoices } from "@/components/privacy-choices";
 import { SUPPORT_ADDRESS, SUPPORT_EMAIL } from "@/lib/support";
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/privacy" },
   title: "Privacy Policy | Hayame",
   description:
     "How Hayame collects, uses, shares, and protects your personal information across our website and iOS and Android apps, including your rights under GDPR, CCPA/CPRA, and Ghana's Data Protection Act.",

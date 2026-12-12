@@ -32,14 +32,14 @@ const twitterSocialImage = "/twitter-image";
 
 export const metadata: Metadata = {
   metadataBase,
-  title: "Hayame - Ghana's No.1 Car Rental Service",
+  title: "Car Rental in Ghana | Self-Drive & Car Sharing | Hayame",
   description:
-    "Rent a car by the day from verified hosts across Ghana, or earn from the car you own. Pay with Mobile Money, card or bank transfer.",
+    "Rent a car in Ghana from verified local hosts. Compare cars, book online and pay securely with Mobile Money or card. Or earn from the car you own.",
   manifest: "/site.webmanifest",
   // Safari on iPhone/iPad shows Apple's "Get" banner for the App Store app (Smart App Banner).
   itunes: { appId: "6760410961" },
   openGraph: {
-    title: "Hayame - Ghana's No.1 Car Rental Service",
+    title: "Car Rental in Ghana | Self-Drive & Car Sharing | Hayame",
     description:
       "Rent trusted cars in Ghana with airport pickup, verified hosts, and flexible bookings.",
     url: "/",
@@ -56,7 +56,7 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: "summary_large_image",
-    title: "Hayame - Ghana's No.1 Car Rental Service",
+    title: "Car Rental in Ghana | Self-Drive & Car Sharing | Hayame",
     description:
       "Rent trusted cars in Ghana with airport pickup, verified hosts, and flexible bookings.",
     images: [

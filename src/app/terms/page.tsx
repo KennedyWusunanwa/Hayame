@@ -12,6 +12,7 @@ import {
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/terms" },
   title: "Terms of Service | Hayame",
   description:
     "The rules for renting and hosting on Hayame in Ghana: who may drive, payments and deposits, cancellations, how cars may be used, and what happens when something goes wrong.",
