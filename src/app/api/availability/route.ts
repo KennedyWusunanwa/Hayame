@@ -219,6 +219,70 @@ export async function POST(req: Request) {
       );
     }
 
+    // A single window replaces whatever was saved for those days before.
+    // Only `available: false` rows block dates, so opening days must remove
+    // the overlapping blocks (keeping any part outside the window); merely
+    // inserting an `available: true` row would leave the old block in force.
+    if (repeatDays.size === 0) {
+      const { data: overlapping, error: overlapError } = await supa
+        .from("car_availability")
+        .select("id,start_date,end_date")
+        .eq("car_id", parsed.carId)
+        .eq("available", false)
+        .lt("start_date", parsed.endDate)
+        .gt("end_date", parsed.startDate);
+      if (overlapError) throw overlapError;
+
+      const leftovers: any[] = [];
+      for (const row of (overlapping ?? []) as any[]) {
+        if (row.start_date < parsed.startDate) {
+          leftovers.push({
+            car_id: parsed.carId,
+            start_date: row.start_date,
+            end_date: parsed.startDate,
+            available: false,
+          });
+        }
+        if (row.end_date > parsed.endDate) {
+          leftovers.push({
+            car_id: parsed.carId,
+            start_date: parsed.endDate,
+            end_date: row.end_date,
+            available: false,
+          });
+        }
+      }
+
+      const ids = ((overlapping ?? []) as any[]).map((row) => row.id);
+      if (ids.length > 0) {
+        const { error: deleteError } = await supa
+          .from("car_availability")
+          .delete()
+          .in("id", ids);
+        if (deleteError) throw deleteError;
+      }
+
+      const toInsert = [
+        ...leftovers,
+        ...(parsed.available === false ? rows : []),
+      ];
+      if (toInsert.length === 0) {
+        return NextResponse.json({ data: [] });
+      }
+      const { data: saved, error: saveError } = await supa
+        .from("car_availability")
+        .insert(toInsert)
+        .select();
+      if (saveError) throw saveError;
+      return NextResponse.json({
+        data: ((saved ?? []) as any[]).filter(
+          (row) =>
+            row.start_date === parsed.startDate &&
+            row.end_date === parsed.endDate,
+        ),
+      });
+    }
+
     const { data: availability, error } = await supa
       .from("car_availability")
       .insert(rows)
