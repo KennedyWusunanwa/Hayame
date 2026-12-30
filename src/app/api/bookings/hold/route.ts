@@ -73,7 +73,7 @@ export async function POST(req: Request) {
         { status: 400 },
       );
     }
-    // No same-day pick-ups: the host needs a day to get the car ready.
+    // Pick-up can be today, never in the past.
     if (pickupTooSoon(parsed.startDate)) {
       return NextResponse.json(
         { message: SAME_DAY_PICKUP_MESSAGE, code: "pickup_too_soon" },

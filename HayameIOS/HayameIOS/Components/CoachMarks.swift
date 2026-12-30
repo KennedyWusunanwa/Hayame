@@ -690,11 +690,11 @@ extension CoachTour {
         CoachStep(target: "detail.book", title: "Ready when you are", message: "Book now walks you through dates, handoff and payment.")
     ])
 
-    /// A new id (it was "booking"): trips now start tomorrow at the earliest,
-    /// every car has a minimum trip, and some stay within Greater Accra.
+    /// A new id (it was "booking"): every car has a minimum trip, and some
+    /// stay within Greater Accra. Trips can start today (since 30 Dec 2026).
     static let booking = CoachTour(id: "bookingRules", scope: "booking", steps: [
         CoachStep(target: "booking.progress", title: "Four quick steps", message: "Go back anytime. Nothing is charged until the last step."),
-        CoachStep(target: "booking.dates", title: "Pick your dates", message: "Trips start tomorrow at the earliest. Booked days are blocked, and the car's minimum trip applies."),
+        CoachStep(target: "booking.dates", title: "Pick your dates", message: "Trips can start today. Booked days are blocked, and the car's minimum trip applies."),
         bookingAreaStep,
         CoachStep(target: "booking.total", title: "Always see the cost", message: "This updates as you choose. Fees and the deposit show before you pay.")
     ])

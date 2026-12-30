@@ -1241,7 +1241,7 @@ fun BookingScreen(
                             id = "bookingRules",
                             steps = listOf(
                                 CoachStep("booking.progress", "Four quick steps", "Go back anytime. Nothing is charged until the last step."),
-                                CoachStep("booking.dates", "Pick your dates", "Trips start tomorrow at the earliest. Booked days are blocked, and the car's minimum trip applies."),
+                                CoachStep("booking.dates", "Pick your dates", "Trips can start today. Booked days are blocked, and the car's minimum trip applies."),
                                 CoachStep("booking.total", "Always see the cost", "This updates as you choose. Fees and the deposit show before you pay."),
                             ),
                         )

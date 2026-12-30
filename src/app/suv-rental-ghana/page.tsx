@@ -50,7 +50,7 @@ export default function SuvRentalGhanaPage() {
         },
         {
           "question": "How far ahead do I need to book?",
-          "answer": "At least one day. Hayame does not take same-day pick-ups, so the earliest start is tomorrow. Each host also sets a minimum trip length, usually one to three days, shown on the car's page."
+          "answer": "At least one day, and you can pick up the same day you book. Each host also sets a minimum trip length, usually one to three days, shown on the car's page."
         },
         {
           "question": "What do I need to rent a car?",
