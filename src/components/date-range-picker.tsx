@@ -12,7 +12,7 @@ type Props = {
   disabledDates?: string[];
   /** Shortest trip the listing accepts, in nights. Hosts opt in to 1. */
   minNights?: number;
-  /** First date that can be picked as a start (yyyy-MM-dd). Bookings pass tomorrow. */
+  /** First date that can be picked as a start (yyyy-MM-dd). Bookings pass today. */
   earliestStart?: string;
   onChange: (range: { startDate: string; endDate: string }) => void;
   onInvalidRange?: (message: string) => void;
@@ -65,7 +65,7 @@ export function DateRangePicker({
                 const nextStart = e.target.value;
                 if (earliestStart && nextStart && nextStart < earliestStart) {
                   onInvalidRange?.(
-                    "Trips start from tomorrow at the earliest.",
+                    "Pick-up can be today or later.",
                   );
                   return;
                 }

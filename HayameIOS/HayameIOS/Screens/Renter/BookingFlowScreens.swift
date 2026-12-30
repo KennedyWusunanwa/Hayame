@@ -46,7 +46,7 @@ struct BookingSheet: View {
 
     init(car: Car, startDate: Date, endDate: Date, region: String, city: String, address: String, blockedDates: Set<Date> = []) {
         self.car = car
-        // No same-day pick-up: a start of today or earlier moves to tomorrow.
+        // A start in the past moves to today.
         let start = max(bookingDay(startDate), earliestPickupDay())
         _startDate = State(initialValue: start)
         let earliestEnd = Calendar.current.date(byAdding: .day, value: car.minimumTripDays, to: start) ?? start
@@ -1399,7 +1399,7 @@ struct BookingSheet: View {
                 return
             }
             guard bookingDay(startDate) >= earliestPickupDay() else {
-                fail("Trips start from tomorrow at the earliest. Pick a later pick-up date.")
+                fail("The pick-up date has passed. Pick today or a later date.")
                 return
             }
             guard datesAreFree || isLoadingAvailability else {
@@ -1508,7 +1508,7 @@ struct BookingSheet: View {
         guard !isProcessingPayment else { return }
         // The same two rules the server enforces, checked before a hold is asked for.
         guard bookingDay(startDate) >= earliestPickupDay() else {
-            fail("Trips start from tomorrow at the earliest. Pick a later pick-up date.")
+            fail("The pick-up date has passed. Pick today or a later date.")
             return
         }
         guard car.permittedTripRegion(region) == region else {

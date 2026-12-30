@@ -19,7 +19,7 @@ type AvailabilityResult = {
 };
 
 export function AvailabilityPreview({ carId, minNights = 1 }: Props) {
-  // Trips start tomorrow at the earliest, so the preview does too.
+  // Trips can start today, so the preview does too.
   const firstPickup = earliestPickupDate();
   const [startDate, setStartDate] = useState(firstPickup);
   const [endDate, setEndDate] = useState(

@@ -5371,11 +5371,11 @@ private fun isContinuousBookingRangeAvailable(
 }
 
 /**
- * The first day a trip may start: tomorrow in Ghana (GMT all year, so UTC).
- * The server refuses same-day pick-ups, so every date picker, default start and
+ * The first day a trip may start: today in Ghana (GMT all year, so UTC).
+ * Same-day pick-ups are allowed; every date picker, default start and
  * auto-adjusted start goes through this.
  */
-internal fun earliestPickupDate(): LocalDate = LocalDate.now(ZoneOffset.UTC).plusDays(1)
+internal fun earliestPickupDate(): LocalDate = LocalDate.now(ZoneOffset.UTC)
 
 /** True for Greater Accra, however the region name is spelled in the data. */
 internal fun isGreaterAccraRegion(region: String?): Boolean {
@@ -8157,7 +8157,7 @@ private fun HostToggleRow(
 }
 
 private const val DEFAULT_MIN_TRIP_DAYS = 2
-internal const val SAME_DAY_PICKUP_ERROR = "Trips start from tomorrow at the earliest. Pick a later pick-up date."
+internal const val SAME_DAY_PICKUP_ERROR = "The pick-up date has passed. Pick today or a later date."
 internal const val ACCRA_ONLY_NOTE = "The host only allows this car within Greater Accra."
 internal const val ACCRA_ONLY_ERROR = "This car can only be used within Greater Accra. Choose a trip area in Greater Accra."
 private const val MAX_MIN_TRIP_DAYS = 30

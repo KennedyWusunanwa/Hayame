@@ -19,10 +19,9 @@ import { carTypes, cn } from "@/lib/utils";
 import { useLocations } from "@/lib/use-locations";
 import { useCarCatalog } from "@/lib/use-car-catalog";
 
-/** Trips start from tomorrow at the earliest (no same-day pick-ups). */
-function tomorrowISO() {
+/** Trips can start today (same-day pick-ups allowed). */
+function todayISO() {
   const d = new Date();
-  d.setDate(d.getDate() + 1);
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
@@ -57,7 +56,7 @@ export function HeroSearchBar() {
   const [dateFocus, setDateFocus] = useState<"start" | "end" | null>(null);
   // Set after mount so the server and the browser never disagree about "today".
   const [minDate, setMinDate] = useState<string | undefined>(undefined);
-  useEffect(() => setMinDate(tomorrowISO()), []);
+  useEffect(() => setMinDate(todayISO()), []);
 
   const locationOptions = useMemo(() => {
     if (!region) return [];
@@ -477,7 +476,7 @@ export function HeroSearchBar() {
 
         <div className="flex items-center justify-between border-t border-[#0A2B54]/10 px-5 py-2.5">
           <p className="text-[13px] font-medium text-[#0A2B54]/70">
-            Trips start from tomorrow. Leave the dates empty to see every car.
+            Trips can start today. Leave the dates empty to see every car.
           </p>
           <button
             type="button"

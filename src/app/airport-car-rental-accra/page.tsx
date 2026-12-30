@@ -32,7 +32,7 @@ export default function AirportCarRentalAccraPage() {
         {
           "heading": "Book before you fly",
           "paragraphs": [
-            "Hayame does not take same-day pick-ups, so book at least a day before you land, and earlier for busy weeks such as Christmas and Detty December. You can do it from abroad on the website or the iPhone and Android apps.",
+            "You can book on the day, but booking before you land is safest, especially for busy weeks such as Christmas and Detty December. You can do it from abroad on the website or the iPhone and Android apps.",
             "Verify your licence and face in the app before you travel. It is a one-time step and it means your booking can be confirmed without delay."
           ]
         },
@@ -56,7 +56,7 @@ export default function AirportCarRentalAccraPage() {
         },
         {
           "question": "How far ahead do I need to book?",
-          "answer": "At least one day. Hayame does not take same-day pick-ups, so the earliest start is tomorrow. Each host also sets a minimum trip length, usually one to three days, shown on the car's page."
+          "answer": "At least one day, and you can pick up the same day you book. Each host also sets a minimum trip length, usually one to three days, shown on the car's page."
         },
         {
           "question": "What do I need to rent a car?",

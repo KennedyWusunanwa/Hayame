@@ -65,20 +65,17 @@ export function tripDaysLabel(days: number) {
 }
 
 /**
- * Trips start tomorrow at the earliest: hosts need a day to prepare the car.
+ * Trips can start today (same-day pick-ups allowed since 30 Dec 2026).
  * Ghana is on GMT all year, so the UTC date is the Ghana date.
  */
 export function earliestPickupDate(now = new Date()) {
-  const date = new Date(now.getTime());
-  date.setUTCHours(0, 0, 0, 0);
-  date.setUTCDate(date.getUTCDate() + 1);
-  return date.toISOString().slice(0, 10);
+  return new Date(now.getTime()).toISOString().slice(0, 10);
 }
 
 export const SAME_DAY_PICKUP_MESSAGE =
-  "Trips start from tomorrow at the earliest. Pick a later pick-up date.";
+  "The pick-up date has passed. Pick today or a later date.";
 
-/** True when the pick-up date is today or earlier. */
+/** True when the pick-up date is before today. */
 export function pickupTooSoon(startDate: string, now = new Date()) {
   return String(startDate ?? "").slice(0, 10) < earliestPickupDate(now);
 }

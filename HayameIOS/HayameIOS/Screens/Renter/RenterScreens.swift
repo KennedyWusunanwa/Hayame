@@ -3425,8 +3425,8 @@ func earliestPickupDay(now: Date = Date()) -> Date {
     var ghana = Calendar(identifier: .gregorian)
     ghana.timeZone = TimeZone(identifier: "UTC") ?? .gmt
     let parts = ghana.dateComponents([.year, .month, .day], from: now)
-    let todayInGhana = Calendar.current.date(from: parts) ?? bookingDay(now)
-    return bookingAddingDays(1, to: todayInGhana)
+    // Same-day pick-ups are allowed: the earliest start is today in Ghana.
+    return Calendar.current.date(from: parts) ?? bookingDay(now)
 }
 
 func bookingAddingDays(_ days: Int, to date: Date) -> Date {
