@@ -881,6 +881,8 @@ export async function POST(req: Request) {
             paymentReference: reference,
             paidAt: booking.paid_at ?? new Date().toISOString(),
             tripUseLocation: tripUseLocationLine,
+            hostEarnings: subtotal + insuranceFee + deliveryFee + outsideAccraSurcharge,
+            depositAmount,
           }),
           idempotencyKey: `booking:${booking.id}:admin-notice`,
         });

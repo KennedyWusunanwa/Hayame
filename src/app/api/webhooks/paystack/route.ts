@@ -8,9 +8,11 @@ import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { refundPaystack, verifyPaystackTransaction } from "@/lib/paystack";
 import { isLocationOutsideAccra, isOutsideListingRegion } from "@/lib/utils";
 import {
+  buildAdminBookingNoticeEmail,
   buildBookingInvoiceEmail,
   buildBookingPaidEmail,
   buildHostBookingNoticeEmail,
+  sendAdminNotificationSafe,
   sendEmailSafe,
   sendRefundReceiptEmails,
 } from "@/lib/email";
@@ -662,6 +664,34 @@ export async function POST(req: Request) {
           idempotencyKey: `booking:${confirmed.id}:invoice:host`,
         });
       }
+      // The office hears about every paid booking. Same key as the client
+      // finalize path, so it is sent once whichever path runs first.
+      await sendAdminNotificationSafe({
+        template: buildAdminBookingNoticeEmail({
+          bookingId: String(confirmed.id),
+          status: finalStatus,
+          instantBook: Boolean(car.instant_book),
+          carTitle: car.title ?? null,
+          carId: car.id ?? null,
+          renterName,
+          renterEmail,
+          renterPhone,
+          hostName,
+          hostEmail,
+          startDate: booking.start_date,
+          endDate: booking.end_date,
+          nights,
+          subtotal,
+          platformFee,
+          totalPrice: total,
+          paymentReference: reference,
+          paidAt: confirmed.paid_at ?? new Date().toISOString(),
+          tripUseLocation: tripUseLocationLine || null,
+          hostEarnings: subtotal + insuranceFee + deliveryFee + outsideAccraSurcharge,
+          depositAmount,
+        }),
+        idempotencyKey: `booking:${confirmed.id}:admin-notice`,
+      });
     } catch (emailError) {
       console.error("[webhooks/paystack] email notifications failed", emailError);
     }
