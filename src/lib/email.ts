@@ -2322,7 +2322,27 @@ export function buildAdminHandoverConfirmedEmail(params: {
   confirmedBy: "renter" | "admin";
   payoutAccount: string | null;
   hayameOwned: boolean;
+  /** Where the booking's money goes. Optional so older callers still work. */
+  money?: {
+    collected: number;
+    paystackFee: number;
+    feeIsExact: boolean;
+    deposit: number;
+    hayameKeeps: number;
+    payer: string | null;
+  } | null;
 }) {
+  const money = params.money;
+  const moneyRows = money
+    ? [
+        { label: "Renter paid", value: `${formatCurrency(money.collected)}${money.payer ? ` from ${money.payer}` : ""}` },
+        ...(money.deposit > 0
+          ? [{ label: "Deposit held", value: `${formatCurrency(money.deposit)}: not the host's. Refund it to the renter${money.payer ? ` (${money.payer})` : ""} after the return, unless the host reports damage.` }]
+          : [{ label: "Deposit held", value: "None on this booking" }]),
+        { label: "Paystack fee", value: `${formatCurrency(money.paystackFee)}${money.feeIsExact ? "" : " (estimated)"}` },
+        { label: "Hayame keeps", value: formatCurrency(money.hayameKeeps) },
+      ]
+    : [];
   return renderAdminNotice({
     subject: `[${appName} Admin] Renter has the car: ${params.hayameOwned ? "trip started" : `approve ${formatCurrency(params.amount)} for ${params.hostName}`}`,
     eyebrow: "Host payout",
@@ -2338,12 +2358,51 @@ export function buildAdminHandoverConfirmedEmail(params: {
       { label: "Host", value: params.hostName },
       { label: "Car", value: params.carTitle },
       { label: "Trip", value: `${params.startDate} to ${params.endDate}` },
-      { label: "Host is owed", value: params.hayameOwned ? "Nothing (Hayame's car)" : formatCurrency(params.amount) },
-      { label: "Paid to", value: params.hayameOwned ? "" : (params.payoutAccount ?? "No payout account yet") },
+      { label: "Send the host", value: params.hayameOwned ? "Nothing (Hayame's car)" : formatCurrency(params.amount) },
+      { label: "Send it to", value: params.hayameOwned ? "" : (params.payoutAccount ?? "No payout account yet") },
+      ...moneyRows,
       { label: "Confirmed by", value: params.confirmedBy === "renter" ? "The renter, in the app" : "The office, for the renter" },
     ],
     cta: { label: params.hayameOwned ? "Open booking" : "Approve the payout", url: params.hayameOwned ? `${siteUrl}/admin/bookings/${params.bookingId}` : `${siteUrl}/admin/accounting?tab=hosts` },
     links: params.hayameOwned ? [] : [{ label: "Open booking", url: `${siteUrl}/admin/bookings/${params.bookingId}` }],
+  });
+}
+
+/** To the office: a trip with a deposit ends today, so the deposit is due back. */
+export function buildAdminDepositRefundDueEmail(params: {
+  bookingId: string;
+  renterName: string;
+  renterPhone: string | null;
+  hostName: string;
+  hostPhone: string | null;
+  carTitle: string;
+  startDate: string;
+  endDate: string;
+  deposit: number;
+  payer: string | null;
+  payerIsMobileMoney: boolean;
+}) {
+  return renderAdminNotice({
+    subject: `[${appName} Admin] Trip ends today: refund ${formatCurrency(params.deposit)} deposit to ${params.renterName}`,
+    eyebrow: "Deposit refund",
+    heading: `${params.renterName} returns the ${params.carTitle} today`,
+    intro:
+      "This trip ends today and Hayame is holding the renter's security deposit. Ask the host if the car came back fine. If it did, refund the full deposit to the renter. If the host reports damage within 24 hours, pay the host from the deposit instead and refund what is left.",
+    rows: [
+      { label: "Booking", value: shortId(params.bookingId) },
+      { label: "Car", value: params.carTitle },
+      { label: "Trip", value: `${params.startDate} to ${params.endDate}` },
+      { label: "Deposit to refund", value: formatCurrency(params.deposit) },
+      {
+        label: "Refund to",
+        value: params.payer
+          ? `${params.payer}${params.payerIsMobileMoney ? "" : " (not a MoMo wallet: refund through Paystack or ask the renter for a MoMo number)"}`
+          : "Unknown: ask the renter where to send it",
+      },
+      { label: "Renter", value: `${params.renterName}${params.renterPhone ? `, ${params.renterPhone}` : ""}` },
+      { label: "Host", value: `${params.hostName}${params.hostPhone ? `, ${params.hostPhone}` : ""}` },
+    ],
+    cta: { label: "Open booking", url: `${siteUrl}/admin/bookings/${params.bookingId}` },
   });
 }
 
