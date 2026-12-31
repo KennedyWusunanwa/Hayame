@@ -18,9 +18,9 @@ import {
   hayameFleetHostIds,
   hostShare,
   lookUpPaystackTransfer,
-  maskAccount,
   type BookingMoney,
 } from "@/lib/payouts";
+import { bookingMoneyBreakdown } from "@/lib/booking-money";
 import { sendPushNotificationsToUsers } from "@/lib/push";
 
 // Who is told what, when money is released or moves. Every function here is
@@ -64,6 +64,7 @@ export async function announceHandover(
     const hayameOwned = hostId ? (await hayameFleetHostIds(db, [hostId])).has(hostId) : false;
     const amount = hostShare(booking).net;
     const method = hostId && !hayameOwned ? (await getPayoutMethod(db, hostId).catch(() => ({ row: null, available: false }))).row : null;
+    const money = await bookingMoneyBreakdown(booking, { hayameOwned }).catch(() => null);
 
     await sendAdminNotificationSafe({
       template: buildAdminHandoverConfirmedEmail({
@@ -75,8 +76,12 @@ export async function announceHandover(
         endDate: booking.end_date,
         amount,
         confirmedBy: handover.confirmed_by === "admin" ? "admin" : "renter",
-        payoutAccount: method ? `${method.provider_name} ${maskAccount(method.account_number)}, ${method.account_name}` : null,
+        // The office sends the money by hand, so it sees the full account number.
+        payoutAccount: method
+          ? `${method.provider_name} ${method.account_number}, ${method.account_name}${method.name_verified ? "" : " (name not verified)"}`
+          : null,
         hayameOwned,
+        money,
       }),
       idempotencyKey: `handover:${booking.id}:office`,
     });

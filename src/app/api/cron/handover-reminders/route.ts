@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
+import { bookingMoneyBreakdown } from "@/lib/booking-money";
 import {
+  buildAdminDepositRefundDueEmail,
   buildAdminHandoverOverdueEmail,
   buildHandoverReminderEmail,
   buildTripEndingSoonEmail,
@@ -7,7 +9,7 @@ import {
   sendEmailSafe,
 } from "@/lib/email";
 import { HANDOVER_TABLE, getHandovers, ghanaDate } from "@/lib/handover";
-import { PAYOUT_ITEMS_TABLE, hayameFleetHostIds } from "@/lib/payouts";
+import { BOOKING_MONEY_COLUMNS, PAYOUT_ITEMS_TABLE, hayameFleetHostIds } from "@/lib/payouts";
 import { sendPushNotificationsToUsers } from "@/lib/push";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 
@@ -23,6 +25,8 @@ export const maxDuration = 60;
  *    on the handover row, so running it twice sends nothing twice.
  * 2. Return: the day before a car is due back, it tells the renter and the host
  *    that the trip ends tomorrow.
+ * 3. Deposit: on the day a car is due back, it tells the office which deposit
+ *    to refund and the wallet or card the renter paid from.
  */
 export async function GET(req: Request) {
   // Vercel sends "Authorization: Bearer <CRON_SECRET>" when that variable is set.
@@ -33,7 +37,7 @@ export async function GET(req: Request) {
   }
 
   const db = createSupabaseAdminClient() as any;
-  const [pickUp, returns] = await Promise.all([
+  const [pickUp, returns, deposits] = await Promise.all([
     pickUpReminders(db).catch((error) => {
       console.error("[cron/handover-reminders] pick-up reminders failed", error);
       return { error: "pick-up reminders failed" };
@@ -42,8 +46,59 @@ export async function GET(req: Request) {
       console.error("[cron/handover-reminders] ending-soon notices failed", error);
       return { error: "ending-soon notices failed" };
     }),
+    depositRefundNotices(db).catch((error) => {
+      console.error("[cron/handover-reminders] deposit notices failed", error);
+      return { error: "deposit notices failed" };
+    }),
   ]);
-  return NextResponse.json({ pickUp, returns });
+  return NextResponse.json({ pickUp, returns, deposits });
+}
+
+/**
+ * On the day a car is due back, the office is told once per booking that its
+ * deposit is due for refund, and where the renter paid from. The idempotency
+ * key stops a second run from sending it again.
+ */
+async function depositRefundNotices(db: any) {
+  const today = ghanaDate();
+  const { data: bookings, error } = await db
+    .from("bookings")
+    .select(`${BOOKING_MONEY_COLUMNS},renter_id`)
+    .in("status", ["confirmed", "completed"])
+    .eq("payment_status", "paid")
+    .eq("end_date", today)
+    .gt("deposit_amount", 0);
+  if (error) throw error;
+  let sent = 0;
+  for (const booking of bookings ?? []) {
+    try {
+      const { data: car } = await db.from("cars").select("title,owner_id").eq("id", booking.car_id).maybeSingle();
+      const ids = [booking.renter_id, car?.owner_id].filter(Boolean);
+      const { data: people } = ids.length ? await db.from("profiles").select("id,full_name,phone").in("id", ids) : { data: [] };
+      const person = (id?: string | null) => (people ?? []).find((row: any) => row.id === id);
+      const money = await bookingMoneyBreakdown(booking);
+      await sendAdminNotificationSafe({
+        template: buildAdminDepositRefundDueEmail({
+          bookingId: booking.id,
+          renterName: person(booking.renter_id)?.full_name?.trim() || "The renter",
+          renterPhone: person(booking.renter_id)?.phone ?? null,
+          hostName: person(car?.owner_id)?.full_name?.trim() || "The host",
+          hostPhone: person(car?.owner_id)?.phone ?? null,
+          carTitle: car?.title ?? "car",
+          startDate: booking.start_date,
+          endDate: booking.end_date,
+          deposit: money.deposit,
+          payer: money.payer,
+          payerIsMobileMoney: money.payerIsMobileMoney,
+        }),
+        idempotencyKey: `deposit:${booking.id}:office`,
+      });
+      sent += 1;
+    } catch (sendError) {
+      console.error("[cron/handover-reminders] deposit notice failed", sendError);
+    }
+  }
+  return { sent };
 }
 
 /**
