@@ -1738,6 +1738,9 @@ export function buildAdminBookingNoticeEmail(params: {
   paymentReference?: string | null;
   paidAt?: string | null;
   tripUseLocation?: string | null;
+  /** What the host is owed once the renter confirms they have the car. */
+  hostEarnings?: number | null;
+  depositAmount?: number | null;
 }) {
   const carTitle = params.carTitle?.trim() || "Listing";
   return renderAdminNotice({
@@ -1771,6 +1774,12 @@ export function buildAdminBookingNoticeEmail(params: {
         value: formatCurrency(params.platformFee),
       },
       { label: "Total paid", value: formatCurrency(params.totalPrice) },
+      ...(params.hostEarnings != null
+        ? [{ label: "Pay the host", value: `${formatCurrency(params.hostEarnings)} once the renter confirms they have the car` }]
+        : []),
+      ...(Number(params.depositAmount ?? 0) > 0
+        ? [{ label: "Deposit held", value: `${formatCurrency(Number(params.depositAmount))}: refund the renter after the return, unless the host reports damage` }]
+        : []),
       { label: "Payment reference", value: params.paymentReference ?? "N/A" },
       { label: "Paid at", value: formatDateTime(params.paidAt) },
     ],
